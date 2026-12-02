@@ -1,0 +1,16 @@
+# Destination Settlement Access Provider (its own organisation; repo destination-sap).
+# Drunix peer roles: lp0 = lite peer (endorses), cp0 = committing peer (validates and
+# commits), vs0 = stateless validation service.
+PeerOrgs:
+  - Name: DestinationSAP
+    Domain: destinationsap.example
+    EnableNodeOUs: true
+    Specs:
+      - Hostname: lp0
+        SANS: [localhost]
+      - Hostname: cp0
+        SANS: [localhost]
+      - Hostname: vs0
+        SANS: [localhost]
+    Users:
+      Count: 1    # User1: the application identity (gateway service, IPS operator or FXP service)

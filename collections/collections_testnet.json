@@ -1,0 +1,20 @@
+[
+  {
+    "name": "pdc_Org1MSP",
+    "policy": "OR('Org1MSP.member')",
+    "requiredPeerCount": 0,
+    "maxPeerCount": 1,
+    "blockToLive": 0,
+    "memberOnlyRead": true,
+    "memberOnlyWrite": false
+  },
+  {
+    "name": "pdc_Org2MSP",
+    "policy": "OR('Org2MSP.member', 'Org1MSP.member')",
+    "requiredPeerCount": 0,
+    "maxPeerCount": 1,
+    "blockToLive": 0,
+    "memberOnlyRead": true,
+    "memberOnlyWrite": false
+  }
+]
