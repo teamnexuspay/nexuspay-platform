@@ -8,7 +8,7 @@ import (
 )
 
 func TestExampleConfig(t *testing.T) {
-	c, err := LoadConfig("../gateway.example.json")
+	c, err := LoadConfig("../../../config/gateway.example.json")
 	if err != nil {
 		t.Fatal(err)
 	}

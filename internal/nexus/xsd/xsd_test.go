@@ -13,7 +13,7 @@ import (
 
 func sample(t *testing.T, m Message) []byte {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "contracts", "samples", m.Name+"_"+string(m.Direction)+".xml"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "samples", m.Name+"_"+string(m.Direction)+".xml"))
 	if err != nil {
 		t.Fatal(err)
 	}

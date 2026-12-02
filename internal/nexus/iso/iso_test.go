@@ -16,7 +16,7 @@ var now = time.Date(2026, 11, 28, 9, 30, 2, 0, time.UTC)
 
 func read008(t *testing.T) Pacs008 {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "contracts", "samples", "pacs.008.001.13_inbound.xml"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "samples", "pacs.008.001.13_inbound.xml"))
 	if err != nil {
 		t.Fatal(err)
 	}

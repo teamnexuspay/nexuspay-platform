@@ -14,7 +14,7 @@ import (
 
 func sampleTree(t *testing.T, m xsd.Message, name string) *xsd.Node {
 	t.Helper()
-	b, err := os.ReadFile(filepath.Join("..", "..", "contracts", "samples", name))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "contracts", "samples", name))
 	if err != nil {
 		t.Fatal(err)
 	}
