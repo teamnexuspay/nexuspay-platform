@@ -665,6 +665,9 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 	// must not be read again here: its investigation waits for the next call.
 	touched := map[string]bool{}
 	for _, kv := range kvs {
+		if !c.Demo && isDemoKey(kv.Key) {
+			continue // demo keys belong to the demo pass; never touch them here
+		}
 		var pay Payment
 		uetr, at, err := splitDeadline(kv.Key)
 		if err != nil {
@@ -705,6 +708,9 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 			return Result{}, err
 		}
 		for _, kv := range ikvs {
+			if !c.Demo && isDemoKey(kv.Key) {
+				continue // demo keys belong to the demo pass; never touch them here
+			}
 			uetr, at, err := splitIndex(kv.Key, "invest")
 			if err != nil {
 				return Result{}, err
@@ -731,6 +737,9 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 			return Result{}, err
 		}
 		for _, kv := range lkvs {
+			if !c.Demo && isDemoKey(kv.Key) {
+				continue // demo keys belong to the demo pass; never touch them here
+			}
 			id, at, err := splitLookupDeadline(kv.Key)
 			if err != nil {
 				return Result{}, err

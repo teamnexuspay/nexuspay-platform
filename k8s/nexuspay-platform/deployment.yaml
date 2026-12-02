@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: nexuspay-platform
-          image: 135002446852.dkr.ecr.ap-southeast-2.amazonaws.com/nexuspay/nexuspay-platform:latest
+          image: PLATFORM_IMAGE
           ports:
             - name: https
               containerPort: 8445
