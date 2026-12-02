@@ -33,7 +33,11 @@ func run(ctx contractapi.TransactionContextInterface, fn string, args ...string)
 	if err != nil {
 		return "", err
 	}
-	c := &model.Ctx{S: store{stub}, Now: ts.AsTime().UTC(), TxID: stub.GetTxID(), Caller: msp, Transient: transient}
+	demo, err := model.DemoFromTransient(transient)
+	if err != nil {
+		return "", err
+	}
+	c := &model.Ctx{S: store{stub}, Now: ts.AsTime().UTC(), TxID: stub.GetTxID(), Caller: msp, Transient: transient, Demo: demo}
 	out, ev, err := api.Invoke(c, fn, args)
 	if err != nil {
 		return "", err
@@ -120,6 +124,11 @@ func (NexusPay) ExpireDue(ctx contractapi.TransactionContextInterface, limit str
 	return run(ctx, "ExpireDue", limit)
 }
 
+// ExpireDueForMode runs one timer pass against a single ledger mode.
+func (NexusPay) ExpireDueForMode(ctx contractapi.TransactionContextInterface, limit, mode string) (string, error) {
+	return run(ctx, "ExpireDueForMode", limit, mode)
+}
+
 // GetCountry returns one country.
 func (NexusPay) GetCountry(ctx contractapi.TransactionContextInterface, code string) (string, error) {
 	return run(ctx, "GetCountry", code)
@@ -145,9 +154,39 @@ func (NexusPay) GetOutbound(ctx contractapi.TransactionContextInterface, msgID s
 	return run(ctx, "GetOutbound", msgID)
 }
 
+// GetOutboundForMode reads one outbound message without crossing the live/demo partition.
+func (NexusPay) GetOutboundForMode(ctx contractapi.TransactionContextInterface, msgID, mode string) (string, error) {
+	return run(ctx, "GetOutboundForMode", msgID, mode)
+}
+
 // GetPayment returns a payment's public record.
 func (NexusPay) GetPayment(ctx contractapi.TransactionContextInterface, uetr string) (string, error) {
 	return run(ctx, "GetPayment", uetr)
+}
+
+// GetPaymentForMode reads one payment without crossing the live/demo partition.
+func (NexusPay) GetPaymentForMode(ctx contractapi.TransactionContextInterface, uetr, mode string) (string, error) {
+	return run(ctx, "GetPaymentForMode", uetr, mode)
+}
+
+// GetQuoteForMode reads one quote without crossing the live/demo partition.
+func (NexusPay) GetQuoteForMode(ctx contractapi.TransactionContextInterface, quoteID, mode string) (string, error) {
+	return run(ctx, "GetQuoteForMode", quoteID, mode)
+}
+
+// GetLookupForMode reads one lookup without crossing the live/demo partition.
+func (NexusPay) GetLookupForMode(ctx contractapi.TransactionContextInterface, verificationID, mode string) (string, error) {
+	return run(ctx, "GetLookupForMode", verificationID, mode)
+}
+
+// ListTransactionsForMode lists payments in one mode only.
+func (NexusPay) ListTransactionsForMode(ctx contractapi.TransactionContextInterface, fromDate, toDate, mode string) (string, error) {
+	return run(ctx, "ListTransactionsForMode", fromDate, toDate, mode)
+}
+
+// GetManifestForMode reads a report manifest in one mode only.
+func (NexusPay) GetManifestForMode(ctx contractapi.TransactionContextInterface, typ, participant, day, mode string) (string, error) {
+	return run(ctx, "GetManifestForMode", typ, participant, day, mode)
 }
 
 // PutTier creates or replaces the calling FXP's tier improvement.
@@ -250,9 +289,19 @@ func (NexusPay) GetReturnTrace(ctx contractapi.TransactionContextInterface, uetr
 	return run(ctx, "GetReturnTrace", uetr)
 }
 
+// GetReturnTraceForMode reads a payment and its linked return legs in one mode only.
+func (NexusPay) GetReturnTraceForMode(ctx contractapi.TransactionContextInterface, uetr, mode string) (string, error) {
+	return run(ctx, "GetReturnTraceForMode", uetr, mode)
+}
+
 // ListTickets lists Service Desk tickets (all to the hub, its own to an IPS).
 func (NexusPay) ListTickets(ctx contractapi.TransactionContextInterface) (string, error) {
 	return run(ctx, "ListTickets")
+}
+
+// ListTicketsForMode returns tickets in one mode only.
+func (NexusPay) ListTicketsForMode(ctx contractapi.TransactionContextInterface, mode string) (string, error) {
+	return run(ctx, "ListTicketsForMode", mode)
 }
 
 // ListTransactions lists the caller's payments for a range of Nexus Days.
@@ -273,6 +322,11 @@ func (NexusPay) GetManifest(ctx contractapi.TransactionContextInterface, reportT
 // GetReportFile returns a report file from the caller's collection.
 func (NexusPay) GetReportFile(ctx contractapi.TransactionContextInterface, name string) (string, error) {
 	return run(ctx, "GetReportFile", name)
+}
+
+// GetReportFileForMode reads a participant's report file within one mode.
+func (NexusPay) GetReportFileForMode(ctx contractapi.TransactionContextInterface, name, mode string) (string, error) {
+	return run(ctx, "GetReportFileForMode", name, mode)
 }
 
 // SubmitServiceRequest records a Service Desk request (idempotent).

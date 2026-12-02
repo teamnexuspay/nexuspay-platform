@@ -24,6 +24,7 @@ const (
 // it went and how it ended. No proxy value, name or account: only a hash of the resolved account.
 type Lookup struct {
 	ID                 string    `json:"verificationId"`
+	Demo               bool      `json:"demo,omitempty"`
 	Kind               string    `json:"kind"` // proxy or account
 	ProxyType          string    `json:"proxyType,omitempty"`
 	SourceCountry      string    `json:"sourceCountry"`
@@ -110,7 +111,7 @@ func SubmitLookup(c *Ctx) (Result, error) {
 		return Result{}, err
 	}
 
-	l := Lookup{ID: vid, Kind: "account", ProxyType: r.ProxyType, SourceCountry: src.Code, DestinationCountry: r.Country,
+	l := Lookup{ID: vid, Demo: c.Demo, Kind: "account", ProxyType: r.ProxyType, SourceCountry: src.Code, DestinationCountry: r.Country,
 		SourceIPS: src.IPSMSP, SourcePSP: r.Assigner, RequestMsgID: r.MsgID, Created: c.Now}
 	if r.Proxy() {
 		l.Kind = "proxy"
@@ -419,6 +420,9 @@ func GetLookup(c *Ctx, id string) (Lookup, error) {
 // splitLookupDeadline reads "\x00ldeadline\x00<ms>\x00<id>\x00".
 func splitLookupDeadline(key string) (string, time.Time, error) {
 	parts := strings.Split(strings.Trim(key, "\x00"), "\x00")
+	if len(parts) == 4 && parts[0] == "ldeadline" && parts[1] == "demo" {
+		parts = append(parts[:1], parts[2:]...)
+	}
 	if len(parts) != 3 || parts[0] != "ldeadline" {
 		return "", time.Time{}, errBadKey
 	}

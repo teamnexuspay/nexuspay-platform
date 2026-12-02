@@ -58,7 +58,11 @@ func ListTransactions(c *Ctx, fromDate, toDate string) ([]Payment, error) {
 	}
 	out := []Payment{}
 	for d := from; !d.After(to); d = d.AddDate(0, 0, 1) {
-		kvs, err := c.S.ByPartialKey("pday", []string{d.Format("20060102")}, 0)
+		prefix := []string{d.Format("20060102")}
+		if c.Demo {
+			prefix = []string{"demo", d.Format("20060102")}
+		}
+		kvs, err := c.S.ByPartialKey("pday", prefix, 0)
 		if err != nil {
 			return nil, err
 		}
@@ -109,6 +113,7 @@ func FinalAt(p Payment) time.Time {
 // Manifest describes a published report (no personal data); the file itself is in the
 // participant's private collection.
 type Manifest struct {
+	Demo            bool           `json:"demo,omitempty"`
 	ManifestVersion string         `json:"manifestVersion"`
 	ReportType      string         `json:"reportType"` // CAMT054 (IPS) or FXPTXN (FXP)
 	Participant     string         `json:"participant"`
@@ -146,12 +151,14 @@ type Checksum struct {
 type CloseDayInput struct {
 	Day         string `json:"nexusDay"`
 	Participant string `json:"participantMsp"` // an IPS or an FXP
+	Demo        bool   `json:"demo,omitempty"`
 }
 
 // CloseDay builds the participant's report for a closed Nexus Day (hub only). Calling it again
 // publishes a new close version only if the content changed: corrections are new versions,
 // never edits (spec 11.9).
 func CloseDay(c *Ctx, in CloseDayInput) (Manifest, error) {
+	c.Demo = in.Demo
 	if err := c.requireHub(); err != nil {
 		return Manifest{}, err
 	}
@@ -173,7 +180,7 @@ func CloseDay(c *Ctx, in CloseDayInput) (Manifest, error) {
 	if !isIPS && !isFXP {
 		return Manifest{}, fmt.Errorf("%w: %s is neither an IPS nor an FXP", ErrInvalid, in.Participant)
 	}
-	hub := &Ctx{S: c.S, Now: c.Now, TxID: c.TxID, Caller: c.Caller}
+	hub := &Ctx{S: c.S, Now: c.Now, TxID: c.TxID, Caller: c.Caller, Demo: in.Demo}
 	pays, err := ListTransactions(hub, in.Day, in.Day)
 	if err != nil {
 		return Manifest{}, err
@@ -243,8 +250,12 @@ func CloseDay(c *Ctx, in CloseDayInput) (Manifest, error) {
 	if hasPrev && prev.ContentHash == hex.EncodeToString(content[:]) {
 		return prev, nil // nothing changed: no new version
 	}
-	name := fmt.Sprintf("NEXUS_%s_%s_%s_v%d_1.xml", typ, account, in.Day, version)
-	m := Manifest{ManifestVersion: "1.0", ReportType: typ, Participant: account, ParticipantMSP: in.Participant, NexusDay: in.Day,
+	modePrefix := ""
+	if in.Demo {
+		modePrefix = "DEMO_"
+	}
+	name := fmt.Sprintf("NEXUS_%s%s_%s_%s_v%d_1.xml", modePrefix, typ, account, in.Day, version)
+	m := Manifest{Demo: in.Demo, ManifestVersion: "1.0", ReportType: typ, Participant: account, ParticipantMSP: in.Participant, NexusDay: in.Day,
 		CloseVersion: version, GeneratedAt: c.Now, PeriodStart: start.UTC(), PeriodEnd: end.UTC(), DataAsOf: c.Now, FileCount: 1,
 		TotalRecords: len(entries), Totals: totals, Files: []ReportFile{{Sequence: 1, Name: name, Records: len(entries), SizeBytes: len(x),
 			Checksums: []Checksum{{"SHA512", hex.EncodeToString(sum512[:])}, {"SHA256", hex.EncodeToString(sum256[:])}}}},

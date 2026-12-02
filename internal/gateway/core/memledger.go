@@ -42,7 +42,11 @@ func (m *MemLedger) call(msp, fn string, args []string, transient map[string][]b
 	}
 	m.n++
 	tx := &txStore{base: m, state: map[string][]byte{}, deleted: map[string]bool{}, private: map[string]map[string][]byte{}}
-	c := &model.Ctx{S: tx, Now: m.Clock(), TxID: fmt.Sprintf("memtx%08d", m.n), Caller: msp, Transient: transient}
+	demo, err := model.DemoFromTransient(transient)
+	if err != nil {
+		return nil, err
+	}
+	c := &model.Ctx{S: tx, Now: m.Clock(), TxID: fmt.Sprintf("memtx%08d", m.n), Caller: msp, Transient: transient, Demo: demo}
 	out, ev, err := api.Invoke(c, fn, args)
 	if err != nil {
 		return nil, err // nothing is committed, as on Fabric

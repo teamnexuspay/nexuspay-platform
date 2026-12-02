@@ -43,6 +43,7 @@ type Step struct {
 // names, accounts and addresses stay in the two IPSs' private data collections.
 type Payment struct {
 	UETR               string    `json:"uetr"`
+	Demo               bool      `json:"demo,omitempty"`
 	Status             Status    `json:"status"`
 	Priority           string    `json:"priority"`
 	Reason             string    `json:"reason,omitempty"`
@@ -134,6 +135,7 @@ func TransientKey(kind string) string {
 
 // out stores an outgoing message in the recipient's private data collection and lists it.
 func (c *Ctx) out(ev *Event, to, role, kind, msgID, uetr string, xml []byte) error {
+	ev.Demo = c.Demo
 	if err := c.S.PutPrivateData(Collection(to), c.key("msg", msgID), xml); err != nil {
 		return err
 	}
@@ -224,7 +226,7 @@ func SubmitPayment(c *Ctx) (Result, error) {
 			pay := Payment{UETR: p.UETR, Priority: priority(p), SourceCountry: src.Code, SourceIPS: src.IPSMSP,
 				SourceCurrency: p.Currency, SourceAmount: p.Amount, SourcePSP: p.DbtrAgt, DestinationPSP: p.CdtrAgt,
 				SourceMsgID: p.MsgID, SourceCreDtTm: p.CreDtTm, EndToEndID: p.EndToEndID, InstrID: p.InstrID, TxID: p.TxID,
-				QuoteID: p.QuoteID, ReceivedAt: c.Now}
+				QuoteID: p.QuoteID, ReceivedAt: c.Now, Demo: c.Demo}
 			pay.step(Rejected, c.Now, code, p.MsgID, data)
 			if err := c.put(c.key("payment", p.UETR), pay); err != nil {
 				return Result{}, err
@@ -369,7 +371,7 @@ func SubmitPayment(c *Ctx) (Result, error) {
 	if settle == "" {
 		settle = c.Now.Format("2006-01-02")
 	}
-	pay := Payment{UETR: p.UETR, Priority: priority(p), SourceCountry: src.Code, DestinationCountry: dst.Code,
+	pay := Payment{UETR: p.UETR, Demo: c.Demo, Priority: priority(p), SourceCountry: src.Code, DestinationCountry: dst.Code,
 		SourceIPS: src.IPSMSP, DestinationIPS: dst.IPSMSP, FXP: q.FXP, QuoteID: q.QuoteID, RateID: q.RateID, Rate: q.Amounts.Rate,
 		SourceCurrency: p.Currency, SourceAmount: q.Amounts.SourceInterbank, DestCurrency: q.DestinationCurrency,
 		DestAmount: q.Amounts.DestInterbank, DestFee: q.Amounts.DestinationFee, SourcePSP: p.DbtrAgt, DestinationPSP: p.CdtrAgt,
@@ -649,11 +651,15 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 	if limit <= 0 || limit > 100 {
 		limit = 50
 	}
-	kvs, err := c.S.ByPartialKey("deadline", nil, limit)
+	var modePrefix []string
+	if c.Demo {
+		modePrefix = []string{"demo"}
+	}
+	kvs, err := c.S.ByPartialKey("deadline", modePrefix, limit)
 	if err != nil {
 		return Result{}, err
 	}
-	ev := &Event{Type: "timers.expired", TxID: c.TxID}
+	ev := &Event{Type: "timers.expired", TxID: c.TxID, Demo: c.Demo}
 	n := 0
 	// Fabric reads see committed state only, so a payment changed earlier in this transaction
 	// must not be read again here: its investigation waits for the next call.
@@ -694,7 +700,7 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 	}
 	// Investigations of payments without a final status: pacs.028 and tickets.
 	if n < limit {
-		ikvs, err := c.S.ByPartialKey("invest", nil, limit-n)
+		ikvs, err := c.S.ByPartialKey("invest", modePrefix, limit-n)
 		if err != nil {
 			return Result{}, err
 		}
@@ -720,7 +726,7 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 	}
 	// Lookups nobody answered in time: negative acmt.024, NORR.
 	if n < limit {
-		lkvs, err := c.S.ByPartialKey("ldeadline", nil, limit-n)
+		lkvs, err := c.S.ByPartialKey("ldeadline", modePrefix, limit-n)
 		if err != nil {
 			return Result{}, err
 		}

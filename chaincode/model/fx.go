@@ -138,6 +138,7 @@ func (c *Ctx) checkCorridor(k Corridor) error {
 // Quote is one FXP's offer for a payment, stored so the pacs.008 can be checked against it.
 type Quote struct {
 	QuoteID        string        `json:"quoteId"`
+	Demo           bool          `json:"demo,omitempty"`
 	RequestID      string        `json:"quoteRequestId"`
 	FXP            string        `json:"fxp"`
 	FXPAgent       iso.Agent     `json:"fxpAgent"`
@@ -165,6 +166,7 @@ type QuoteRequest struct {
 	AmountCurrency string    `json:"amountCurrency"`
 	Amount         string    `json:"amount"`
 	SourcePSP      iso.Agent `json:"sourcePsp"`
+	Demo           bool      `json:"demo,omitempty"`
 }
 
 // QuoteResponse lists every eligible FXP's quote (empty if none).
@@ -177,6 +179,10 @@ type QuoteResponse struct {
 // CreateQuotes computes and stores a quote from every live rate for the corridor. Only the
 // source country's IPS may call it (on behalf of its PSP); FXPs cannot list quotes (spec 11.3).
 func CreateQuotes(c *Ctx, req QuoteRequest) (QuoteResponse, error) {
+	if req.Demo {
+		c.Demo = true
+	}
+	req.Demo = c.Demo
 	src, ok, err := c.countryOfIPS(c.Caller)
 	if err != nil {
 		return QuoteResponse{}, err
@@ -248,7 +254,7 @@ func CreateQuotes(c *Ctx, req QuoteRequest) (QuoteResponse, error) {
 			continue
 		}
 		amounts, capped := qa.a, qa.capped
-		q := Quote{QuoteID: ids.UUIDFromSeed(c.TxID, "quote", r.ID), RequestID: resp.RequestID, FXP: r.FXP, FXPAgent: f.Agent,
+		q := Quote{QuoteID: ids.UUIDFromSeed(c.TxID, "quote", r.ID), Demo: c.Demo, RequestID: resp.RequestID, FXP: r.FXP, FXPAgent: f.Agent,
 			RateID: r.ID, Corridor: r.Corridor, SourcePSP: req.SourcePSP, Issued: c.Now, Expiry: c.Now.Add(QuoteValidity),
 			Amounts: amounts, Capped: capped, BaseRate: r.Rate, TierBps: tbps, PSPBps: rel.ImprovementBps, IntrmyAgt1: a1.SAP, IntrmyAgt1Acct: a1.Account, IntrmyAgt2: a2.SAP,
 			IntrmyAgt2Acct: a2.Account, SAP1MSP: a1.SAPMSP, SAP2MSP: a2.SAPMSP}

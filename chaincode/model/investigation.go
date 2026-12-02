@@ -28,6 +28,9 @@ func investigateKey(c *Ctx, t time.Time, uetr string) string {
 
 func splitIndex(key, prefix string) (string, time.Time, error) {
 	parts := strings.Split(strings.Trim(key, "\x00"), "\x00")
+	if len(parts) == 4 && parts[0] == prefix && parts[1] == "demo" {
+		parts = append(parts[:1], parts[2:]...)
+	}
 	if len(parts) != 3 || parts[0] != prefix {
 		return "", time.Time{}, errBadKey
 	}
@@ -338,7 +341,11 @@ func GetReturnTrace(c *Ctx, uetr string) (ReturnTrace, error) {
 
 // ListTickets returns the Service Desk tickets: all of them to the hub, an IPS's own to it.
 func ListTickets(c *Ctx) ([]Ticket, error) {
-	kvs, err := c.S.ByPartialKey("ticket", nil, 0)
+	prefix := []string(nil)
+	if c.Demo {
+		prefix = []string{"demo"}
+	}
+	kvs, err := c.S.ByPartialKey("ticket", prefix, 0)
 	if err != nil {
 		return nil, err
 	}

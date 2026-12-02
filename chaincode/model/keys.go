@@ -11,6 +11,9 @@ import (
 // splitDeadline reads "\x00deadline\x00<ms>\x00<uetr>\x00" (Fabric composite key format).
 func splitDeadline(key string) (string, time.Time, error) {
 	parts := strings.Split(strings.Trim(key, "\x00"), "\x00")
+	if len(parts) == 4 && parts[0] == "deadline" && parts[1] == "demo" {
+		parts = append(parts[:1], parts[2:]...)
+	}
 	if len(parts) != 3 || parts[0] != "deadline" {
 		return "", time.Time{}, errBadKey
 	}

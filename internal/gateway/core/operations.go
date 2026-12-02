@@ -45,6 +45,20 @@ func noStore(h http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func validMode(mode string) bool { return mode == "demo" || mode == "live" }
+
+func requestMode(w http.ResponseWriter, r *http.Request) (string, bool) {
+	mode := r.URL.Query().Get("mode")
+	if mode == "" {
+		mode = "live"
+	}
+	if !validMode(mode) {
+		APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "mode must be demo or live")
+		return "", false
+	}
+	return mode, true
+}
+
 func (s *Shared) now() time.Time {
 	if s.Now != nil {
 		return s.Now()
@@ -111,7 +125,7 @@ func lastUpdate(p model.Payment) time.Time {
 // TrackView is the TrackAndTraceResult.
 func (s *Shared) trackView(p model.Payment) map[string]any {
 	st := model.NexusStatus(p)
-	v := map[string]any{"uetr": p.UETR, "status": st, "statusSource": statusSource(p), "acceptedAt": stamp(p.ReceivedAt),
+	v := map[string]any{"uetr": p.UETR, "demo": p.Demo, "status": st, "statusSource": statusSource(p), "acceptedAt": stamp(p.ReceivedAt),
 		"updatedAt": stamp(lastUpdate(p)), "finalStatusAt": stamp(model.FinalAt(p)), "authoritative": false,
 		"dataAsOf": stamp(s.now()), "dataQuality": "complete"}
 	if st == "RJCT" {
@@ -123,8 +137,8 @@ func (s *Shared) trackView(p model.Payment) map[string]any {
 	return v
 }
 
-func (s *Shared) payments(w http.ResponseWriter, r *http.Request, from, to string) ([]model.Payment, bool) {
-	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "ListTransactions", from, to)
+func (s *Shared) payments(w http.ResponseWriter, r *http.Request, from, to, mode string) ([]model.Payment, bool) {
+	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "ListTransactionsForMode", from, to, mode)
 	if err != nil {
 		LedgerError(w, err)
 		return nil, false
@@ -143,7 +157,11 @@ func (s *Shared) trackAndTrace(w http.ResponseWriter, r *http.Request) {
 		APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "uetr must be a lowercase UUID v4")
 		return
 	}
-	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "GetPayment", u)
+	mode, ok := requestMode(w, r)
+	if !ok {
+		return
+	}
+	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "GetPaymentForMode", u, mode)
 	if err != nil {
 		if IsNotFound(err) || IsForbidden(err) { // same answer for absent and not entitled
 			APIError(w, http.StatusNotFound, "BE904", "TRANSACTION_NOT_FOUND", "no such payment")
@@ -164,6 +182,7 @@ func (s *Shared) trackAndTrace(w http.ResponseWriter, r *http.Request) {
 
 type feedQuery struct {
 	From, To, SendingIPSO, ReceivingIPSO, Direction, PSP, Status, StatusSource, Bucket string
+	Mode                                                                               string
 	PageSize                                                                           int
 }
 
@@ -226,7 +245,14 @@ func (s *Shared) operationalTransactions(w http.ResponseWriter, r *http.Request)
 		v := r.URL.Query()
 		q = feedQuery{From: v.Get("fromDate"), To: v.Get("toDate"), SendingIPSO: v.Get("sendingIpso"), ReceivingIPSO: v.Get("receivingIpso"),
 			Direction: v.Get("direction"), PSP: v.Get("pspId"), Status: v.Get("status"), StatusSource: v.Get("statusSource"),
-			Bucket: v.Get("pendingAgeBucket"), PageSize: 100}
+			Bucket: v.Get("pendingAgeBucket"), Mode: v.Get("mode"), PageSize: 100}
+		if q.Mode == "" {
+			q.Mode = "live"
+		}
+		if !validMode(q.Mode) {
+			APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "mode must be demo or live")
+			return
+		}
 		if !validDay(q.From) || !validDay(q.To) {
 			APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "fromDate and toDate (YYYYMMDD) are required")
 			return
@@ -244,7 +270,7 @@ func (s *Shared) operationalTransactions(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
-	all, ok := s.payments(w, r, q.From, q.To)
+	all, ok := s.payments(w, r, q.From, q.To, q.Mode)
 	if !ok {
 		return
 	}
@@ -342,8 +368,16 @@ func (s *Shared) feedItem(p model.Payment, dir string, now time.Time) map[string
 func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		day := r.URL.Query().Get("date")
-		if len(r.URL.Query()) != 1 || !validDay(day) {
-			APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "exactly one parameter: date=YYYYMMDD")
+		mode, ok := requestMode(w, r)
+		if !ok {
+			return
+		}
+		expectedParams := 1
+		if r.URL.Query().Has("mode") {
+			expectedParams++
+		}
+		if len(r.URL.Query()) != expectedParams || !validDay(day) {
+			APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "date=YYYYMMDD and optional mode=demo|live are accepted")
 			return
 		}
 		if day > model.NexusDay(s.now()) {
@@ -356,7 +390,7 @@ func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 			return
 		}
 		msp := Caller(r).MSP
-		b, err := s.L.Evaluate(r.Context(), msp, "GetManifest", typ, msp, day)
+		b, err := s.L.Evaluate(r.Context(), msp, "GetManifestForMode", typ, msp, day, mode)
 		if err != nil {
 			LedgerError(w, err)
 			return
@@ -370,7 +404,7 @@ func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 		files := []map[string]any{}
 		for _, f := range m.Files {
 			files = append(files, map[string]any{"sequence": f.Sequence, "name": f.Name, "records": f.Records, "sizeBytes": f.SizeBytes,
-				"checksums": f.Checksums, "url": s.link(f.Name, msp, exp), "expiresAt": stamp(exp)})
+				"checksums": f.Checksums, "url": s.link(f.Name, msp, exp, mode), "expiresAt": stamp(exp)})
 		}
 		JSON(w, http.StatusOK, map[string]any{"manifest": map[string]any{
 			"manifestVersion": m.ManifestVersion, "reportType": m.ReportType, "participant": m.Participant, "nexusDay": m.NexusDay,
@@ -381,27 +415,35 @@ func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 	}
 }
 
-func (s *Shared) link(name, msp string, exp time.Time) string {
+func (s *Shared) link(name, msp string, exp time.Time, mode string) string {
 	e := strconv.FormatInt(exp.Unix(), 10)
 	mac := hmac.New(sha256.New, s.LinkSecret)
-	io.WriteString(mac, name+"\x00"+msp+"\x00"+e)
-	return strings.TrimRight(s.BaseURL, "/") + "/v1/reports/download/" + url.PathEscape(name) + "?expires=" + e + "&sig=" +
+	io.WriteString(mac, name+"\x00"+msp+"\x00"+e+"\x00"+mode)
+	return strings.TrimRight(s.BaseURL, "/") + "/v1/reports/download/" + url.PathEscape(name) + "?expires=" + e + "&mode=" + mode + "&sig=" +
 		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
 }
 
 // download serves a report file to its own participant while the link is valid.
 func (s *Shared) download(w http.ResponseWriter, r *http.Request) {
 	name, msp := r.PathValue("name"), Caller(r).MSP
+	mode, ok := requestMode(w, r)
+	if !ok {
+		return
+	}
+	if len(r.URL.Query()) != 3 {
+		APIError(w, http.StatusForbidden, "AE004", "LINK_INVALID", "the download link is invalid or has expired: ask for the manifest again")
+		return
+	}
 	e := r.URL.Query().Get("expires")
 	exp, err := strconv.ParseInt(e, 10, 64)
 	mac := hmac.New(sha256.New, s.LinkSecret)
-	io.WriteString(mac, name+"\x00"+msp+"\x00"+e)
+	io.WriteString(mac, name+"\x00"+msp+"\x00"+e+"\x00"+mode)
 	sig, _ := base64.RawURLEncoding.DecodeString(r.URL.Query().Get("sig"))
 	if err != nil || s.now().Unix() > exp || !hmac.Equal(sig, mac.Sum(nil)) {
 		APIError(w, http.StatusForbidden, "AE004", "LINK_INVALID", "the download link is invalid or has expired: ask for the manifest again")
 		return
 	}
-	b, err := s.L.Evaluate(r.Context(), msp, "GetReportFile", name)
+	b, err := s.L.Evaluate(r.Context(), msp, "GetReportFileForMode", name, mode)
 	if err != nil {
 		LedgerError(w, err)
 		return
@@ -414,12 +456,16 @@ func (s *Shared) download(w http.ResponseWriter, r *http.Request) {
 // ---- FXP operations ----
 
 func (s *Shared) fxpSummary(w http.ResponseWriter, r *http.Request) {
+	mode, ok := requestMode(w, r)
+	if !ok {
+		return
+	}
 	from, to := r.URL.Query().Get("fromDate"), r.URL.Query().Get("toDate")
 	if !validDay(from) || !validDay(to) || to < from || to > model.NexusDay(s.now()) {
 		APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "fromDate and toDate (YYYYMMDD, inclusive, not in the future) are required")
 		return
 	}
-	ps, ok := s.payments(w, r, from, to)
+	ps, ok := s.payments(w, r, from, to, mode)
 	if !ok {
 		return
 	}
@@ -493,7 +539,11 @@ func (s *Shared) fxpTrackAndTrace(w http.ResponseWriter, r *http.Request) {
 		APIError(w, http.StatusBadRequest, "TE001", "INVALID_REQUEST", "uetr must be a lowercase UUID v4")
 		return
 	}
-	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "GetPayment", u)
+	mode, ok := requestMode(w, r)
+	if !ok {
+		return
+	}
+	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "GetPaymentForMode", u, mode)
 	if err != nil {
 		if IsNotFound(err) || IsForbidden(err) {
 			notFound()

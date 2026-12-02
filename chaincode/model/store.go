@@ -44,6 +44,7 @@ type Ctx struct {
 	TxID      string
 	Caller    string // MSP ID of the submitting identity
 	Transient map[string][]byte
+	Demo      bool
 }
 
 // Errors. ErrForbidden and ErrNotFound abort the transaction; business rejections of a payment
@@ -56,11 +57,35 @@ var (
 )
 
 func (c *Ctx) key(objectType string, attrs ...string) string {
+	if c.Demo && demoScopedKey(objectType) {
+		attrs = append([]string{"demo"}, attrs...)
+	}
 	k, err := c.S.CreateCompositeKey(objectType, attrs)
 	if err != nil {
 		panic(err) // only fails for invalid UTF-8 or U+0000, which inputs are checked against
 	}
 	return k
+}
+
+func demoScopedKey(objectType string) bool {
+	switch objectType {
+	case "payment", "quote", "lookup", "msgid", "msg", "pday", "deadline", "invest", "ldeadline", "manifest", "ticket", "svcreq":
+		return true
+	default:
+		return false
+	}
+}
+
+func DemoFromTransient(transient map[string][]byte) (bool, error) {
+	value := string(transient["demo"])
+	switch value {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%w: transient demo must be true or false", ErrInvalid)
+	}
 }
 
 func (c *Ctx) get(key string, v any) (bool, error) {
@@ -164,6 +189,7 @@ type FXPNotification struct {
 type Event struct {
 	Type          string            `json:"type"`
 	TxID          string            `json:"txId"`
+	Demo          bool              `json:"demo,omitempty"`
 	Deliveries    []Delivery        `json:"deliveries,omitempty"`
 	Notifications []FXPNotification `json:"notifications,omitempty"`
 	Overdue       []string          `json:"overdue,omitempty"` // UETRs of NORM payments past their window

@@ -29,6 +29,21 @@ var Functions = map[string]bool{
 	"ListTransactions": false, "CloseDay": true, "GetManifest": false, "GetReportFile": false, "SubmitServiceRequest": true, "ReportParticipants": false,
 	"GetCountry": false, "ListCountries": false, "GetQuote": false, "GetFeeFormula": false,
 	"GetOutbound": false, "GetPayment": false,
+	"GetPaymentForMode": false, "GetQuoteForMode": false, "GetLookupForMode": false,
+	"ListTransactionsForMode": false, "GetManifestForMode": false, "ExpireDueForMode": true,
+	"GetOutboundForMode": false, "GetReturnTraceForMode": false, "ListTicketsForMode": false, "GetReportFileForMode": false,
+}
+
+func selectMode(c *model.Ctx, mode string) error {
+	switch mode {
+	case "live":
+		c.Demo = false
+	case "demo":
+		c.Demo = true
+	default:
+		return fmt.Errorf("%w: mode must be demo or live", model.ErrInvalid)
+	}
+	return nil
 }
 
 // Invoke runs one function. It returns the response payload and the event to emit (nil if none).
@@ -84,6 +99,9 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 	case "CreateQuotes":
 		var q model.QuoteRequest
 		if err = decode(&q); err == nil {
+			if q.Demo {
+				c.Demo = true
+			}
 			out, err = model.CreateQuotes(c, q)
 		}
 	case "SubmitPayment":
@@ -186,6 +204,19 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 				return b, nil, nil // raw XML
 			}
 		}
+	case "GetReportFileForMode":
+		var name, mode string
+		if name, err = arg(0); err == nil {
+			if mode, err = arg(1); err == nil {
+				err = selectMode(c, mode)
+				if err == nil {
+					var b []byte
+					if b, err = model.GetReportFile(c, name); err == nil {
+						return b, nil, nil
+					}
+				}
+			}
+		}
 	case "ReportParticipants":
 		out, err = model.ReportParticipants(c)
 	case "SubmitServiceRequest":
@@ -202,8 +233,26 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 		if s, err = arg(0); err == nil {
 			out, err = model.GetReturnTrace(c, s)
 		}
+	case "GetReturnTraceForMode":
+		var id, mode string
+		if id, err = arg(0); err == nil {
+			if mode, err = arg(1); err == nil {
+				err = selectMode(c, mode)
+				if err == nil {
+					out, err = model.GetReturnTrace(c, id)
+				}
+			}
+		}
 	case "ListTickets":
 		out, err = model.ListTickets(c)
+	case "ListTicketsForMode":
+		var mode string
+		if mode, err = arg(0); err == nil {
+			err = selectMode(c, mode)
+			if err == nil {
+				out, err = model.ListTickets(c)
+			}
+		}
 	case "SubmitLookup":
 		out, err = model.SubmitLookup(c)
 	case "RecordLookupReport":
@@ -221,6 +270,21 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 			}
 		}
 		out, err = model.ExpireDue(c, limit)
+	case "ExpireDueForMode":
+		limit := 50
+		if len(args) > 0 {
+			if limit, err = strconv.Atoi(args[0]); err != nil {
+				return nil, nil, fmt.Errorf("%w: limit", model.ErrInvalid)
+			}
+		}
+		mode := "live"
+		if len(args) > 1 {
+			mode = args[1]
+		}
+		err = selectMode(c, mode)
+		if err == nil {
+			out, err = model.ExpireDue(c, limit)
+		}
 	case "GetCountry":
 		var s string
 		if s, err = arg(0); err == nil {
@@ -248,10 +312,79 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 				return b, nil, nil // raw XML
 			}
 		}
+	case "GetOutboundForMode":
+		var id, mode string
+		if id, err = arg(0); err == nil {
+			if mode, err = arg(1); err == nil {
+				err = selectMode(c, mode)
+				if err == nil {
+					var b []byte
+					if b, err = model.GetOutbound(c, id); err == nil {
+						return b, nil, nil
+					}
+				}
+			}
+		}
 	case "GetPayment":
 		var s string
 		if s, err = arg(0); err == nil {
 			out, err = model.GetPayment(c, s)
+		}
+	case "GetPaymentForMode":
+		var id, mode string
+		if id, err = arg(0); err == nil {
+			if mode, err = arg(1); err == nil {
+				err = selectMode(c, mode)
+				if err == nil {
+					out, err = model.GetPayment(c, id)
+				}
+			}
+		}
+	case "GetQuoteForMode":
+		var id, mode string
+		if id, err = arg(0); err == nil {
+			if mode, err = arg(1); err == nil {
+				err = selectMode(c, mode)
+				if err == nil {
+					out, err = model.GetQuote(c, id)
+				}
+			}
+		}
+	case "GetLookupForMode":
+		var id, mode string
+		if id, err = arg(0); err == nil {
+			if mode, err = arg(1); err == nil {
+				err = selectMode(c, mode)
+				if err == nil {
+					out, err = model.GetLookup(c, id)
+				}
+			}
+		}
+	case "ListTransactionsForMode":
+		var from, to, mode string
+		if from, err = arg(0); err == nil {
+			if to, err = arg(1); err == nil {
+				if mode, err = arg(2); err == nil {
+					err = selectMode(c, mode)
+					if err == nil {
+						out, err = model.ListTransactions(c, from, to)
+					}
+				}
+			}
+		}
+	case "GetManifestForMode":
+		var typ, participant, day, mode string
+		if typ, err = arg(0); err == nil {
+			if participant, err = arg(1); err == nil {
+				if day, err = arg(2); err == nil {
+					if mode, err = arg(3); err == nil {
+						err = selectMode(c, mode)
+						if err == nil {
+							out, err = model.GetManifest(c, typ, participant, day)
+						}
+					}
+				}
+			}
 		}
 	default:
 		return nil, nil, fmt.Errorf("%w: unknown function %s", model.ErrInvalid, fn)
