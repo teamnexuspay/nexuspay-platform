@@ -54,7 +54,7 @@ data:
         "attempts": 4
       },
       "checkpointDir": "/var/lib/nexuspay/checkpoints",
-      "timerOwner": "platform",
+      "timerOwner": "none",
       "reports": {
         "baseUrl": "https://nexuspay-platform:8445",
         "secretEnv": "REPORT_LINK_SECRET"
