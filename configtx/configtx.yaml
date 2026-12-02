@@ -1,0 +1,234 @@
+# NexusPay network channel configuration (Drunix / Hyperledger Fabric 2.5 compatible).
+# Generate the channel genesis block with ../scripts/generate.sh, which runs
+#   configtxgen -profile NexusPayChannel -outputBlock ... -channelID nexuspay
+# Paths are relative to this file; crypto material is created in ../build/ (not committed).
+---
+Organizations:
+  - &NexusPayOrderer
+    Name: NexusPayOrdererMSP
+    ID: NexusPayOrdererMSP
+    MSPDir: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('NexusPayOrdererMSP.member')"
+      Writers:
+        Type: Signature
+        Rule: "OR('NexusPayOrdererMSP.member')"
+      Admins:
+        Type: Signature
+        Rule: "OR('NexusPayOrdererMSP.admin')"
+    OrdererEndpoints:
+      - orderer0.orderer.nexuspay.example:7050
+      - orderer1.orderer.nexuspay.example:7050
+      - orderer2.orderer.nexuspay.example:7050
+
+  - &NexusPay
+    Name: NexusPayMSP
+    ID: NexusPayMSP
+    MSPDir: ../build/organizations/peerOrganizations/nexuspay.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('NexusPayMSP.admin', 'NexusPayMSP.peer', 'NexusPayMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('NexusPayMSP.admin', 'NexusPayMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('NexusPayMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('NexusPayMSP.peer')"
+
+  - &SourceIPS
+    Name: SourceIPSMSP
+    ID: SourceIPSMSP
+    MSPDir: ../build/organizations/peerOrganizations/sourceips.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('SourceIPSMSP.admin', 'SourceIPSMSP.peer', 'SourceIPSMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('SourceIPSMSP.admin', 'SourceIPSMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('SourceIPSMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('SourceIPSMSP.peer')"
+
+  - &DestinationIPS
+    Name: DestinationIPSMSP
+    ID: DestinationIPSMSP
+    MSPDir: ../build/organizations/peerOrganizations/destinationips.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('DestinationIPSMSP.admin', 'DestinationIPSMSP.peer', 'DestinationIPSMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('DestinationIPSMSP.admin', 'DestinationIPSMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('DestinationIPSMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('DestinationIPSMSP.peer')"
+
+  - &FXP
+    Name: FXPMSP
+    ID: FXPMSP
+    MSPDir: ../build/organizations/peerOrganizations/fxp.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('FXPMSP.admin', 'FXPMSP.peer', 'FXPMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('FXPMSP.admin', 'FXPMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('FXPMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('FXPMSP.peer')"
+
+  - &SourceSAP
+    Name: SourceSAPMSP
+    ID: SourceSAPMSP
+    MSPDir: ../build/organizations/peerOrganizations/sourcesap.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('SourceSAPMSP.admin', 'SourceSAPMSP.peer', 'SourceSAPMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('SourceSAPMSP.admin', 'SourceSAPMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('SourceSAPMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('SourceSAPMSP.peer')"
+
+  - &DestinationSAP
+    Name: DestinationSAPMSP
+    ID: DestinationSAPMSP
+    MSPDir: ../build/organizations/peerOrganizations/destinationsap.example/msp
+    Policies:
+      Readers:
+        Type: Signature
+        Rule: "OR('DestinationSAPMSP.admin', 'DestinationSAPMSP.peer', 'DestinationSAPMSP.client')"
+      Writers:
+        Type: Signature
+        Rule: "OR('DestinationSAPMSP.admin', 'DestinationSAPMSP.client')"
+      Admins:
+        Type: Signature
+        Rule: "OR('DestinationSAPMSP.admin')"
+      Endorsement:
+        Type: Signature
+        Rule: "OR('DestinationSAPMSP.peer')"
+
+Capabilities:
+  Channel: &ChannelCapabilities
+    V2_0: true
+  Orderer: &OrdererCapabilities
+    V2_0: true
+  Application: &ApplicationCapabilities
+    V2_5: true
+
+Application: &ApplicationDefaults
+  Organizations:
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+    # Chaincode definitions need a majority of the six organisations.
+    LifecycleEndorsement:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Endorsement"
+    # Default only; the nexuspay chaincode is deployed with its own policy (see ../README.md).
+    Endorsement:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Endorsement"
+  Capabilities:
+    <<: *ApplicationCapabilities
+
+Orderer: &OrdererDefaults
+  # Payments must finish within 60 seconds end to end, so blocks are cut quickly.
+  BatchTimeout: 500ms
+  BatchSize:
+    MaxMessageCount: 100
+    AbsoluteMaxBytes: 10 MB
+    PreferredMaxBytes: 2 MB
+  Organizations:
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+    BlockValidation:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+
+Channel: &ChannelDefaults
+  Policies:
+    Readers:
+      Type: ImplicitMeta
+      Rule: "ANY Readers"
+    Writers:
+      Type: ImplicitMeta
+      Rule: "ANY Writers"
+    Admins:
+      Type: ImplicitMeta
+      Rule: "MAJORITY Admins"
+  Capabilities:
+    <<: *ChannelCapabilities
+
+Profiles:
+  # One application channel, "nexuspay", shared by the six organisations.
+  NexusPayChannel:
+    <<: *ChannelDefaults
+    Orderer:
+      <<: *OrdererDefaults
+      OrdererType: etcdraft
+      EtcdRaft:
+        Consenters:
+          - Host: orderer0.orderer.nexuspay.example
+            Port: 7050
+            ClientTLSCert: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/orderers/orderer0.orderer.nexuspay.example/tls/server.crt
+            ServerTLSCert: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/orderers/orderer0.orderer.nexuspay.example/tls/server.crt
+          - Host: orderer1.orderer.nexuspay.example
+            Port: 7050
+            ClientTLSCert: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/orderers/orderer1.orderer.nexuspay.example/tls/server.crt
+            ServerTLSCert: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/orderers/orderer1.orderer.nexuspay.example/tls/server.crt
+          - Host: orderer2.orderer.nexuspay.example
+            Port: 7050
+            ClientTLSCert: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/orderers/orderer2.orderer.nexuspay.example/tls/server.crt
+            ServerTLSCert: ../build/organizations/ordererOrganizations/orderer.nexuspay.example/orderers/orderer2.orderer.nexuspay.example/tls/server.crt
+      Organizations:
+        - *NexusPayOrderer
+      Capabilities: *OrdererCapabilities
+    Application:
+      <<: *ApplicationDefaults
+      Organizations:
+        - *NexusPay
+        - *SourceIPS
+        - *DestinationIPS
+        - *FXP
+        - *SourceSAP
+        - *DestinationSAP
+      Capabilities: *ApplicationCapabilities

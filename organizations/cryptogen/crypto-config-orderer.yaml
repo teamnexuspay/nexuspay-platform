@@ -1,0 +1,12 @@
+# Ordering service of the NexusPay Technical Operator: three Raft orderers.
+OrdererOrgs:
+  - Name: NexusPayOrderer
+    Domain: orderer.nexuspay.example
+    EnableNodeOUs: true
+    Specs:
+      - Hostname: orderer0
+        SANS: [localhost]
+      - Hostname: orderer1
+        SANS: [localhost]
+      - Hostname: orderer2
+        SANS: [localhost]
