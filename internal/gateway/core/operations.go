@@ -3,14 +3,17 @@
 package core
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"math/big"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -138,7 +141,13 @@ func (s *Shared) trackView(p model.Payment) map[string]any {
 }
 
 func (s *Shared) payments(w http.ResponseWriter, r *http.Request, from, to, mode string) ([]model.Payment, bool) {
-	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "ListTransactionsForMode", from, to, mode)
+	msp, fn := Caller(r).MSP, "ListTransactionsForMode"
+	args := []string{from, to, mode}
+	if s.OperatorMSP != "" {
+		msp, fn = s.OperatorMSP, "ListTransactionsForParty"
+		args = append(args, Caller(r).MSP)
+	}
+	b, err := s.L.Evaluate(r.Context(), msp, fn, args...)
 	if err != nil {
 		LedgerError(w, err)
 		return nil, false
@@ -161,7 +170,13 @@ func (s *Shared) trackAndTrace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "GetPaymentForMode", u, mode)
+	msp, fn := Caller(r).MSP, "GetPaymentForMode"
+	args := []string{u, mode}
+	if s.OperatorMSP != "" {
+		msp, fn = s.OperatorMSP, "GetPaymentForParty"
+		args = []string{u, Caller(r).MSP, mode}
+	}
+	b, err := s.L.Evaluate(r.Context(), msp, fn, args...)
 	if err != nil {
 		if IsNotFound(err) || IsForbidden(err) { // same answer for absent and not entitled
 			APIError(w, http.StatusNotFound, "BE904", "TRANSACTION_NOT_FOUND", "no such payment")
@@ -365,6 +380,8 @@ func (s *Shared) feedItem(p model.Payment, dir string, now time.Time) map[string
 
 // ---- reports: manifests with short-lived download links ----
 
+var reportName = regexp.MustCompile(`^[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*\.xml$`)
+
 func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		day := r.URL.Query().Get("date")
@@ -390,7 +407,12 @@ func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 			return
 		}
 		msp := Caller(r).MSP
-		b, err := s.L.Evaluate(r.Context(), msp, "GetManifestForMode", typ, msp, day, mode)
+		signer, fn := msp, "GetManifestForMode"
+		args := []string{typ, msp, day, mode}
+		if s.OperatorMSP != "" {
+			signer, fn = s.OperatorMSP, "GetManifestForParty"
+		}
+		b, err := s.L.Evaluate(r.Context(), signer, fn, args...)
 		if err != nil {
 			LedgerError(w, err)
 			return
@@ -403,8 +425,13 @@ func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 		exp := s.now().Add(300 * time.Second)
 		files := []map[string]any{}
 		for _, f := range m.Files {
+			link, err := s.link(r.Context(), f.Name, msp, exp, mode)
+			if err != nil {
+				APIError(w, http.StatusInternalServerError, "TE099", "INTERNAL_ERROR", "could not record the report download link")
+				return
+			}
 			files = append(files, map[string]any{"sequence": f.Sequence, "name": f.Name, "records": f.Records, "sizeBytes": f.SizeBytes,
-				"checksums": f.Checksums, "url": s.link(f.Name, msp, exp, mode), "expiresAt": stamp(exp)})
+				"checksums": f.Checksums, "url": link, "expiresAt": stamp(exp)})
 		}
 		JSON(w, http.StatusOK, map[string]any{"manifest": map[string]any{
 			"manifestVersion": m.ManifestVersion, "reportType": m.ReportType, "participant": m.Participant, "nexusDay": m.NexusDay,
@@ -415,21 +442,34 @@ func (s *Shared) reportManifest(typ string) http.HandlerFunc {
 	}
 }
 
-func (s *Shared) link(name, msp string, exp time.Time, mode string) string {
+func (s *Shared) link(ctx context.Context, name, msp string, exp time.Time, mode string) (string, error) {
 	e := strconv.FormatInt(exp.Unix(), 10)
 	mac := hmac.New(sha256.New, s.LinkSecret)
 	io.WriteString(mac, name+"\x00"+msp+"\x00"+e+"\x00"+mode)
-	return strings.TrimRight(s.BaseURL, "/") + "/v1/reports/download/" + url.PathEscape(name) + "?expires=" + e + "&mode=" + mode + "&sig=" +
-		base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	sig := base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+	if s.OpsStore == nil {
+		return "", errors.New("operational store is not configured")
+	}
+	keyHash := sha256.Sum256([]byte(name + "\x00" + msp + "\x00" + e + "\x00" + mode + "\x00" + sig))
+	key := base64.RawURLEncoding.EncodeToString(keyHash[:])
+	if err := s.OpsStore.Put(ctx, "report-link", key, mode == "demo", []byte(e)); err != nil {
+		return "", err
+	}
+	return strings.TrimRight(s.BaseURL, "/") + "/v1/reports/download/" + url.PathEscape(name) + "?expires=" + e + "&mode=" + mode + "&sig=" + sig, nil
 }
 
 // download serves a report file to its own participant while the link is valid.
 func (s *Shared) download(w http.ResponseWriter, r *http.Request) {
 	name, msp := r.PathValue("name"), Caller(r).MSP
+	if !reportName.MatchString(name) || strings.Contains(name, "..") {
+		APIError(w, http.StatusForbidden, "AE004", "LINK_INVALID", "the download link is invalid or has expired: ask for the manifest again")
+		return
+	}
 	mode, ok := requestMode(w, r)
 	if !ok {
 		return
 	}
+
 	if len(r.URL.Query()) != 3 {
 		APIError(w, http.StatusForbidden, "AE004", "LINK_INVALID", "the download link is invalid or has expired: ask for the manifest again")
 		return
@@ -443,7 +483,28 @@ func (s *Shared) download(w http.ResponseWriter, r *http.Request) {
 		APIError(w, http.StatusForbidden, "AE004", "LINK_INVALID", "the download link is invalid or has expired: ask for the manifest again")
 		return
 	}
-	b, err := s.L.Evaluate(r.Context(), msp, "GetReportFileForMode", name, mode)
+	if s.OpsStore == nil {
+		APIError(w, http.StatusInternalServerError, "TE099", "INTERNAL_ERROR", "the operational store is unavailable")
+		return
+	}
+	linkHash := sha256.Sum256([]byte(name + "\x00" + msp + "\x00" + e + "\x00" + mode + "\x00" + r.URL.Query().Get("sig")))
+	linkKey := base64.RawURLEncoding.EncodeToString(linkHash[:])
+	storedExpiry, found, err := s.OpsStore.Get(r.Context(), "report-link", linkKey, mode == "demo")
+	if err != nil {
+		APIError(w, http.StatusInternalServerError, "TE099", "INTERNAL_ERROR", "the operational store is unavailable")
+		return
+	}
+	if !found || string(storedExpiry) != e {
+		APIError(w, http.StatusForbidden, "AE004", "LINK_INVALID", "the download link is invalid or has expired: ask for the manifest again")
+		return
+	}
+	signer, fn := msp, "GetReportFileForMode"
+	args := []string{name, mode}
+	if s.OperatorMSP != "" {
+		signer, fn = s.OperatorMSP, "GetReportFileForParty"
+		args = []string{name, msp, mode}
+	}
+	b, err := s.L.Evaluate(r.Context(), signer, fn, args...)
 	if err != nil {
 		LedgerError(w, err)
 		return
@@ -543,7 +604,13 @@ func (s *Shared) fxpTrackAndTrace(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	b, err := s.L.Evaluate(r.Context(), Caller(r).MSP, "GetPaymentForMode", u, mode)
+	msp, fn := Caller(r).MSP, "GetPaymentForMode"
+	args := []string{u, mode}
+	if s.OperatorMSP != "" {
+		msp, fn = s.OperatorMSP, "GetPaymentForParty"
+		args = []string{u, Caller(r).MSP, mode}
+	}
+	b, err := s.L.Evaluate(r.Context(), msp, fn, args...)
 	if err != nil {
 		if IsNotFound(err) || IsForbidden(err) {
 			notFound()
@@ -593,7 +660,12 @@ func (s *Shared) serviceRequest(w http.ResponseWriter, r *http.Request) {
 	}
 	req.IdempotencyKey = strings.ToLower(key)
 	arg, _ := json.Marshal(req)
-	out, err := s.L.Submit(r.Context(), Caller(r).MSP, "SubmitServiceRequest", []string{string(arg)}, nil)
+	msp, fn, args := Caller(r).MSP, "SubmitServiceRequest", []string{string(arg)}
+	if s.OperatorMSP != "" {
+		msp, fn = s.OperatorMSP, "SubmitServiceRequestFor"
+		args = []string{Caller(r).MSP, string(arg)}
+	}
+	out, err := s.L.Submit(r.Context(), msp, fn, args, nil)
 	if err != nil {
 		LedgerError(w, err)
 		return

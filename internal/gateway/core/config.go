@@ -59,12 +59,13 @@ type Config struct {
 		ClientCA string `json:"clientCa"` // CA for participants' client certificates
 	} `json:"tls"`
 	Fabric struct {
-		Peer         string `json:"peer"`         // host:port of a peer's gateway service
-		PeerTLSCA    string `json:"peerTlsCa"`    // PEM
-		HostOverride string `json:"hostOverride"` // TLS server name, if different from host
-		Channel      string `json:"channel"`      // nexuspay
-		Chaincode    string `json:"chaincode"`    // nexuspay
-		EventsMSP    string `json:"eventsMsp"`    // identity used to read chaincode events
+		Peer         string   `json:"peer"`                   // host:port of a peer's gateway service
+		PeerTLSCA    string   `json:"peerTlsCa"`              // PEM
+		HostOverride string   `json:"hostOverride"`           // TLS server name, if different from host
+		Channel      string   `json:"channel"`                // nexuspay
+		Chaincode    string   `json:"chaincode"`              // nexuspay
+		EventsMSP    string   `json:"eventsMsp"`              // identity used to read chaincode events
+		IdentityMSPs []string `json:"identityMsps,omitempty"` // limit loaded Fabric identities (platform runs with hub only)
 	} `json:"fabric"`
 	Orgs []Org `json:"orgs"`
 	// Hub is the operator's own identity (NexusPayMSP): needed by the destination module's timer.
@@ -78,6 +79,7 @@ type Config struct {
 		Attempts int      `json:"attempts"`
 	} `json:"delivery"`
 	CheckpointDir string `json:"checkpointDir"` // where the event position is kept
+	TimerOwner    string `json:"timerOwner"`    // destination or platform; exactly one runs ExpireDue
 	// Reports: public base URL for download links, and the env var holding the secret that signs
 	// links and feed cursors (share it across replicas).
 	Reports struct {

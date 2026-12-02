@@ -5,9 +5,14 @@
 #   DATABASE   state database for the peers (default: yugabyte; Drunix's network.sh -s)
 set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-TN="$HERE/../drunix-network/test-network"
+TN="${DRUNIX_TEST_NETWORK:-$HERE/../drunix-network/test-network}"
 CHANNEL="nexuspay"
 DATABASE="${DATABASE:-yugabyte}"
+
+if [[ ! -x "$TN/network.sh" ]]; then
+  echo "Drunix test network not found at $TN; set DRUNIX_TEST_NETWORK to the external test-network directory" >&2
+  exit 1
+fi
 
 case "${1:-}" in
   up)

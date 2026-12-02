@@ -239,18 +239,18 @@ func (m *Module) Handle(ctx context.Context, ev model.Event) error {
 		if !ok || !o.Has(core.RoleSource) {
 			continue // another gateway serves this IPS
 		}
-		xml, err := m.L.Evaluate(ctx, o.MSP, "GetOutbound", d.Key)
+		xml, err := m.L.Evaluate(ctx, o.MSP, "GetOutboundForMode", d.Key, eventMode(ev.Demo))
 		if err != nil {
 			return err
 		}
-		if err := m.Deliver.ISO(ctx, o, d.Kind, xml); err != nil {
+		if err := m.Deliver.ISO(ctx, o, d.Kind, xml, ev.Demo); err != nil {
 			if !permanent(err) {
 				return err
 			}
-			m.Log.Error("source IPS refused a message", "to", o.MSP, "kind", d.Kind, "msgId", d.Key, "uetr", d.UETR, "err", err)
+			m.Log.Error("source IPS refused a message", "to", o.MSP, "kind", d.Kind, "msgId", core.SafeLogValue(d.Key), "uetr", core.SafeLogValue(d.UETR), "err", core.SafeLogValue(err.Error()))
 			continue
 		}
-		m.Log.Info("delivered", "to", o.MSP, "kind", d.Kind, "msgId", d.Key, "uetr", d.UETR)
+		m.Log.Info("delivered", "to", o.MSP, "kind", d.Kind, "msgId", core.SafeLogValue(d.Key), "uetr", core.SafeLogValue(d.UETR))
 	}
 	for _, n := range ev.Notifications {
 		o, ok := m.Dir.Org(n.FXP)
@@ -261,14 +261,21 @@ func (m *Module) Handle(ctx context.Context, ev model.Event) error {
 			UETR: n.UETR, CompletedAt: n.CompletedAt, Rate: n.Rate, RateID: n.RateID,
 			Source:      core.CallbackParty{Currency: n.SourceCurrency, Amount: n.SourceAmount, PSPID: n.SourcePSP},
 			Destination: core.CallbackParty{Currency: n.DestinationCurrency, Amount: n.DestinationAmount, PSPID: n.DestinationPSP}}
-		if err := m.Deliver.NotifyFXP(ctx, o, body, m.Now()); err != nil {
+		if err := m.Deliver.NotifyFXPDemo(ctx, o, body, m.Now(), ev.Demo); err != nil {
 			if !permanent(err) {
 				return err
 			}
-			m.Log.Error("FXP refused a payment notification", "fxp", o.MSP, "uetr", n.UETR, "err", err)
+			m.Log.Error("FXP refused a payment notification", "fxp", o.MSP, "uetr", core.SafeLogValue(n.UETR), "err", core.SafeLogValue(err.Error()))
 		}
 	}
 	return nil
+}
+
+func eventMode(demo bool) string {
+	if demo {
+		return "demo"
+	}
+	return "live"
 }
 
 func permanent(err error) bool {

@@ -65,7 +65,7 @@ func SubmitLookup(c *Ctx) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	r := iso.ReadAcmt023(root)
-	ev := &Event{Type: "lookup.submitted", TxID: c.TxID}
+	ev := &Event{Type: "lookup.submitted", TxID: c.TxID, Demo: c.Demo}
 	technical := func(desc string) (Result, error) {
 		x, err := iso.BuildAdmi002(iso.Reject{Ref: r.MsgID, Reason: "FF02", Now: c.Now, Description: desc})
 		if err != nil {
@@ -245,7 +245,7 @@ func RecordLookupReport(c *Ctx) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	r := iso.ReadAcmt024(root)
-	ev := &Event{Type: "lookup.report", TxID: c.TxID}
+	ev := &Event{Type: "lookup.report", TxID: c.TxID, Demo: c.Demo}
 	var l Lookup
 	found, err := c.get(c.key("lookup", r.OriginalID), &l)
 	if err != nil {

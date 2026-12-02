@@ -217,12 +217,39 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 				}
 			}
 		}
+	case "GetReportFileForParty":
+		var name, participant, mode string
+		if name, err = arg(0); err == nil {
+			if participant, err = arg(1); err == nil {
+				if mode, err = arg(2); err == nil {
+					err = selectMode(c, mode)
+					if err == nil {
+						var b []byte
+						if b, err = model.GetReportFileFor(c, participant, name); err == nil {
+							return b, nil, nil
+						}
+					}
+				}
+			}
+		}
 	case "ReportParticipants":
 		out, err = model.ReportParticipants(c)
 	case "SubmitServiceRequest":
 		var r model.ServiceRequest
 		if err = decode(&r); err == nil {
 			out, err = model.SubmitServiceRequest(c, r)
+		}
+	case "SubmitServiceRequestFor":
+		var participant string
+		if participant, err = arg(0); err == nil {
+			var request string
+			if request, err = arg(1); err != nil {
+				break
+			}
+			var r model.ServiceRequest
+			if err = model.Decode(request, &r); err == nil {
+				out, err = model.SubmitServiceRequestFor(c, r, participant)
+			}
 		}
 	case "RequestStatus":
 		out, err = model.RequestStatus(c)
@@ -325,6 +352,21 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 				}
 			}
 		}
+	case "GetOutboundForParty":
+		var id, participant, mode string
+		if id, err = arg(0); err == nil {
+			if participant, err = arg(1); err == nil {
+				if mode, err = arg(2); err == nil {
+					err = selectMode(c, mode)
+					if err == nil {
+						var b []byte
+						if b, err = model.GetOutboundFor(c, participant, id); err == nil {
+							return b, nil, nil
+						}
+					}
+				}
+			}
+		}
 	case "GetPayment":
 		var s string
 		if s, err = arg(0); err == nil {
@@ -337,6 +379,18 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 				err = selectMode(c, mode)
 				if err == nil {
 					out, err = model.GetPayment(c, id)
+				}
+			}
+		}
+	case "GetPaymentForParty":
+		var id, participant, mode string
+		if id, err = arg(0); err == nil {
+			if participant, err = arg(1); err == nil {
+				if mode, err = arg(2); err == nil {
+					err = selectMode(c, mode)
+					if err == nil {
+						out, err = model.GetPaymentForParty(c, id, participant)
+					}
 				}
 			}
 		}
@@ -372,6 +426,20 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 				}
 			}
 		}
+	case "ListTransactionsForParty":
+		var from, to, mode, participant string
+		if from, err = arg(0); err == nil {
+			if to, err = arg(1); err == nil {
+				if mode, err = arg(2); err == nil {
+					if participant, err = arg(3); err == nil {
+						err = selectMode(c, mode)
+						if err == nil {
+							out, err = model.ListTransactionsForParty(c, from, to, participant)
+						}
+					}
+				}
+			}
+		}
 	case "GetManifestForMode":
 		var typ, participant, day, mode string
 		if typ, err = arg(0); err == nil {
@@ -381,6 +449,20 @@ func Invoke(c *model.Ctx, fn string, args []string) ([]byte, *model.Event, error
 						err = selectMode(c, mode)
 						if err == nil {
 							out, err = model.GetManifest(c, typ, participant, day)
+						}
+					}
+				}
+			}
+		}
+	case "GetManifestForParty":
+		var typ, participant, day, mode string
+		if typ, err = arg(0); err == nil {
+			if participant, err = arg(1); err == nil {
+				if day, err = arg(2); err == nil {
+					if mode, err = arg(3); err == nil {
+						err = selectMode(c, mode)
+						if err == nil {
+							out, err = model.GetManifestForParty(c, typ, participant, day)
 						}
 					}
 				}

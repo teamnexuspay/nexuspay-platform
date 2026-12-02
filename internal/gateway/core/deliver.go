@@ -58,11 +58,11 @@ func ISOPath(kind string) string { return "/iso20022/" + strings.ReplaceAll(kind
 
 // ISO delivers one ISO 20022 message to an IPS. Retries on network errors and 5xx (receivers
 // deduplicate by Message ID); a 4xx is final.
-func (d *Deliverer) ISO(ctx context.Context, o Org, kind string, xml []byte) error {
-	return d.post(ctx, strings.TrimRight(o.Endpoint, "/")+ISOPath(kind), "application/xml", xml, nil)
+func (d *Deliverer) ISO(ctx context.Context, o Org, kind string, xml []byte, demo bool) error {
+	return d.post(ctx, strings.TrimRight(o.Endpoint, "/")+ISOPath(kind), "application/xml", xml, demo, nil)
 }
 
-func (d *Deliverer) post(ctx context.Context, target, ct string, body []byte, sign func(*http.Request)) error {
+func (d *Deliverer) post(ctx context.Context, target, ct string, body []byte, demo bool, sign func(*http.Request)) error {
 	var last error
 	wait := d.Backoff
 	for i := 0; i < max(1, d.Attempts); i++ {
@@ -71,6 +71,9 @@ func (d *Deliverer) post(ctx context.Context, target, ct string, body []byte, si
 			return err
 		}
 		req.Header.Set("Content-Type", ct)
+		if demo {
+			req.Header.Set("X-Demo-Mode", "true")
+		}
 		if sign != nil {
 			sign(req)
 		}
@@ -126,6 +129,12 @@ type CallbackParty struct {
 // NotifyFXP posts PAYMENT_COMPLETED to the FXP, signed with HMAC-SHA256 per RFC 9421 and with
 // an RFC 9530 Content-Digest, as spec 11.11 requires.
 func (d *Deliverer) NotifyFXP(ctx context.Context, o Org, n PaymentCompleted, now time.Time) error {
+	return d.NotifyFXPDemo(ctx, o, n, now, false)
+}
+
+// NotifyFXPDemo posts PAYMENT_COMPLETED with the demo-mode header when the originating payment
+// is isolated from live traffic.
+func (d *Deliverer) NotifyFXPDemo(ctx context.Context, o Org, n PaymentCompleted, now time.Time, demo bool) error {
 	secret := os.Getenv(o.CallbackSecretEnv)
 	if secret == "" {
 		return fmt.Errorf("no callback secret for %s (env %s)", o.MSP, o.CallbackSecretEnv)
@@ -135,7 +144,7 @@ func (d *Deliverer) NotifyFXP(ctx context.Context, o Org, n PaymentCompleted, no
 		return err
 	}
 	target := strings.TrimRight(o.Endpoint, "/") + "/v1/nexus/payment-notifications"
-	return d.post(ctx, target, "application/json", body, func(r *http.Request) {
+	return d.post(ctx, target, "application/json", body, demo, func(r *http.Request) {
 		SignHMAC(r, body, o.CallbackKeyID, []byte(secret), now)
 	})
 }

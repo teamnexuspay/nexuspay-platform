@@ -173,7 +173,7 @@ func SubmitPayment(c *Ctx) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	p := iso.ReadPacs008(root)
-	ev := &Event{Type: "payment.submitted", TxID: c.TxID}
+	ev := &Event{Type: "payment.submitted", TxID: c.TxID, Demo: c.Demo}
 
 	technical := func(reason, desc string) (Result, error) {
 		x, err := iso.BuildAdmi002(iso.Reject{Ref: p.MsgID, Reason: reason, Now: c.Now, Description: desc})
@@ -432,7 +432,7 @@ func RecordStatus(c *Ctx) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	s := iso.ReadPacs002(root)
-	ev := &Event{Type: "status.received", TxID: c.TxID}
+	ev := &Event{Type: "status.received", TxID: c.TxID, Demo: c.Demo}
 	technical := func(reason, desc string) (Result, error) {
 		x, err := iso.BuildAdmi002(iso.Reject{Ref: s.MsgID, Reason: reason, Now: c.Now, Description: desc})
 		if err != nil {
@@ -754,12 +754,20 @@ func ExpireDue(c *Ctx, limit int) (Result, error) {
 
 // GetOutbound returns a message waiting for the caller in its own private data collection.
 func GetOutbound(c *Ctx, msgID string) ([]byte, error) {
-	b, err := c.S.GetPrivateData(Collection(c.Caller), c.key("msg", msgID))
+	return GetOutboundFor(c, c.Caller, msgID)
+}
+
+// GetOutboundFor allows the hub identity to read an organisation's outbound private message.
+func GetOutboundFor(c *Ctx, owner, msgID string) ([]byte, error) {
+	if owner != c.Caller && !c.isHub() {
+		return nil, fmt.Errorf("%w: cannot read messages for %s", ErrForbidden, owner)
+	}
+	b, err := c.S.GetPrivateData(Collection(owner), c.key("msg", msgID))
 	if err != nil {
 		return nil, err
 	}
 	if b == nil {
-		return nil, fmt.Errorf("%w: message %s for %s", ErrNotFound, msgID, c.Caller)
+		return nil, fmt.Errorf("%w: message %s for %s", ErrNotFound, msgID, owner)
 	}
 	return b, nil
 }
@@ -775,6 +783,18 @@ func GetPayment(c *Ctx, uetr string) (Payment, error) {
 		return p, fmt.Errorf("%w: payment %s", ErrNotFound, uetr)
 	}
 	if c.isHub() || c.Caller == p.SourceIPS || c.Caller == p.DestinationIPS || c.Caller == p.FXP {
+		return p, nil
+	}
+	return Payment{}, fmt.Errorf("%w: not a party to %s", ErrForbidden, uetr)
+}
+
+// GetPaymentForParty reads a payment on behalf of a ledger participant, with party checks.
+func GetPaymentForParty(c *Ctx, uetr, party string) (Payment, error) {
+	p, err := GetPayment(c, uetr)
+	if err != nil {
+		return Payment{}, err
+	}
+	if party == p.SourceIPS || party == p.DestinationIPS || (p.FXP != "" && party == p.FXP) {
 		return p, nil
 	}
 	return Payment{}, fmt.Errorf("%w: not a party to %s", ErrForbidden, uetr)

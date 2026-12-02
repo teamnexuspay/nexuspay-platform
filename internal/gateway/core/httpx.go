@@ -122,11 +122,21 @@ func SubmitISO(w http.ResponseWriter, r *http.Request, l Ledger, log *slog.Logge
 			LedgerError(w, err)
 			return
 		}
-		log.Error(fn+" failed", "msgId", ref, "err", err)
+		log.Error(fn+" failed", "msgId", SafeLogValue(ref), "err", SafeLogValue(err.Error()))
 		APIError(w, http.StatusServiceUnavailable, "TE099", "SERVICE_UNAVAILABLE", "the ledger is unavailable; send again (Message IDs are deduplicated)")
 		return
 	}
 	Accepted(w, ref)
+}
+
+// SafeLogValue strips line breaks and control characters from participant-supplied values.
+func SafeLogValue(value string) string {
+	return strings.Map(func(r rune) rune {
+		if r == '\r' || r == '\n' || r < 0x20 || r == 0x7f {
+			return ' '
+		}
+		return r
+	}, value)
 }
 
 // msgID finds the Message ID of any Nexus message: GrpHdr/MsgId (pacs) or Assgnmt/MsgId (acmt, camt).

@@ -39,6 +39,7 @@ import (
 	"github.com/teamnexuspay/nexuspay-platform/internal/nexus/iso"
 	"github.com/teamnexuspay/nexuspay-platform/internal/nexus/money"
 	"github.com/teamnexuspay/nexuspay-platform/internal/nexus/xsd"
+	"github.com/teamnexuspay/nexuspay-platform/internal/operationalstore"
 )
 
 const (
@@ -186,7 +187,9 @@ func setup(t *testing.T) *env {
 		Attempts: 2, Backoff: 10 * time.Millisecond, Log: log}
 
 	mux := http.NewServeMux()
-	(&core.Shared{L: e.ledger, Dir: dir, Log: log, EventsMSP: hub, LinkSecret: []byte("test-secret"), Now: e.clock}).Routes(mux)
+	opsStore := operationalstore.NewMemory()
+	t.Cleanup(opsStore.Close)
+	(&core.Shared{L: e.ledger, Dir: dir, Log: log, OpsStore: opsStore, EventsMSP: hub, LinkSecret: []byte("test-secret"), Now: e.clock}).Routes(mux)
 	src := &source.Module{L: e.ledger, Dir: dir, Deliver: del, Log: log, Now: e.clock}
 	dst := &destination.Module{L: e.ledger, Dir: dir, Deliver: del, Log: log, HubMSP: hub, Interval: 20 * time.Millisecond, Now: e.clock}
 	src.Routes(mux)

@@ -159,6 +159,11 @@ func (NexusPay) GetOutboundForMode(ctx contractapi.TransactionContextInterface, 
 	return run(ctx, "GetOutboundForMode", msgID, mode)
 }
 
+// GetOutboundForParty reads one participant's outbound message as the trusted hub.
+func (NexusPay) GetOutboundForParty(ctx contractapi.TransactionContextInterface, msgID, participant, mode string) (string, error) {
+	return run(ctx, "GetOutboundForParty", msgID, participant, mode)
+}
+
 // GetPayment returns a payment's public record.
 func (NexusPay) GetPayment(ctx contractapi.TransactionContextInterface, uetr string) (string, error) {
 	return run(ctx, "GetPayment", uetr)
@@ -167,6 +172,11 @@ func (NexusPay) GetPayment(ctx contractapi.TransactionContextInterface, uetr str
 // GetPaymentForMode reads one payment without crossing the live/demo partition.
 func (NexusPay) GetPaymentForMode(ctx contractapi.TransactionContextInterface, uetr, mode string) (string, error) {
 	return run(ctx, "GetPaymentForMode", uetr, mode)
+}
+
+// GetPaymentForParty reads a payment on behalf of a participant.
+func (NexusPay) GetPaymentForParty(ctx contractapi.TransactionContextInterface, uetr, participant, mode string) (string, error) {
+	return run(ctx, "GetPaymentForParty", uetr, participant, mode)
 }
 
 // GetQuoteForMode reads one quote without crossing the live/demo partition.
@@ -184,9 +194,29 @@ func (NexusPay) ListTransactionsForMode(ctx contractapi.TransactionContextInterf
 	return run(ctx, "ListTransactionsForMode", fromDate, toDate, mode)
 }
 
+// ListTransactionsForParty applies participant visibility while called by the hub.
+func (NexusPay) ListTransactionsForParty(ctx contractapi.TransactionContextInterface, fromDate, toDate, mode, participant string) (string, error) {
+	return run(ctx, "ListTransactionsForParty", fromDate, toDate, mode, participant)
+}
+
 // GetManifestForMode reads a report manifest in one mode only.
 func (NexusPay) GetManifestForMode(ctx contractapi.TransactionContextInterface, typ, participant, day, mode string) (string, error) {
 	return run(ctx, "GetManifestForMode", typ, participant, day, mode)
+}
+
+// GetManifestForParty reads a report manifest for the authenticated participant.
+func (NexusPay) GetManifestForParty(ctx contractapi.TransactionContextInterface, typ, participant, day, mode string) (string, error) {
+	return run(ctx, "GetManifestForParty", typ, participant, day, mode)
+}
+
+// GetReportFileForParty returns a report file from the participant's private collection.
+func (NexusPay) GetReportFileForParty(ctx contractapi.TransactionContextInterface, name, participant, mode string) (string, error) {
+	return run(ctx, "GetReportFileForParty", name, participant, mode)
+}
+
+// SubmitServiceRequestFor records a service request on behalf of a participant.
+func (NexusPay) SubmitServiceRequestFor(ctx contractapi.TransactionContextInterface, participant, requestJSON string) (string, error) {
+	return run(ctx, "SubmitServiceRequestFor", participant, requestJSON)
 }
 
 // PutTier creates or replaces the calling FXP's tier improvement.

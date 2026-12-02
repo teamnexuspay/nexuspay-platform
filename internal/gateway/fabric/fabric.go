@@ -11,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"sync"
 	"time"
 
@@ -22,21 +21,22 @@ import (
 
 	"github.com/teamnexuspay/nexuspay-platform/chaincode/model"
 	"github.com/teamnexuspay/nexuspay-platform/internal/gateway/core"
+	"github.com/teamnexuspay/nexuspay-platform/internal/operationalstore"
 )
 
 // Ledger is a core.Ledger over Fabric.
 type Ledger struct {
-	conn      *grpc.ClientConn
-	channel   string
-	chaincode string
-	eventsMSP string
-	cpDir     string
-	mu        sync.Mutex
-	gws       map[string]*client.Gateway
+	conn        *grpc.ClientConn
+	channel     string
+	chaincode   string
+	eventsMSP   string
+	checkpoints operationalstore.Store
+	mu          sync.Mutex
+	gws         map[string]*client.Gateway
 }
 
 // Open connects to the peer and loads each organisation's identity.
-func Open(c *core.Config) (*Ledger, error) {
+func Open(c *core.Config, checkpoints operationalstore.Store) (*Ledger, error) {
 	pem, err := os.ReadFile(c.Fabric.PeerTLSCA)
 	if err != nil {
 		return nil, fmt.Errorf("peer TLS CA: %w", err)
@@ -50,10 +50,28 @@ func Open(c *core.Config) (*Ledger, error) {
 		return nil, fmt.Errorf("peer connection: %w", err)
 	}
 	l := &Ledger{conn: conn, channel: c.Fabric.Channel, chaincode: c.Fabric.Chaincode, eventsMSP: c.Fabric.EventsMSP,
-		cpDir: c.CheckpointDir, gws: map[string]*client.Gateway{}}
+		checkpoints: checkpoints, gws: map[string]*client.Gateway{}}
 	orgs := append([]core.Org(nil), c.Orgs...)
 	if c.Hub != nil {
 		orgs = append(orgs, *c.Hub)
+	}
+	if len(c.Fabric.IdentityMSPs) > 0 {
+		allowed := make(map[string]bool, len(c.Fabric.IdentityMSPs))
+		for _, msp := range c.Fabric.IdentityMSPs {
+			allowed[msp] = true
+		}
+		filtered := orgs[:0]
+		for _, o := range orgs {
+			if allowed[o.MSP] {
+				filtered = append(filtered, o)
+				delete(allowed, o.MSP)
+			}
+		}
+		if len(allowed) != 0 {
+			l.Close()
+			return nil, fmt.Errorf("fabric identity configuration references unknown MSP(s)")
+		}
+		orgs = filtered
 	}
 	for _, o := range orgs {
 		if err := l.add(o); err != nil {
@@ -153,11 +171,11 @@ func (l *Ledger) Events(ctx context.Context, checkpoint string, handle func(mode
 	if !ok {
 		return fmt.Errorf("no identity for events (%s)", l.eventsMSP)
 	}
-	cp, err := client.NewFileCheckpointer(filepath.Join(l.cpDir, checkpoint+".json"))
+	block, txID, err := l.checkpoints.LoadCheckpoint(ctx, checkpoint)
 	if err != nil {
 		return err
 	}
-	defer cp.Close()
+	cp := &checkpointReader{blockNumber: block, transactionID: txID}
 	events, err := gw.GetNetwork(l.channel).ChaincodeEvents(ctx, l.chaincode, client.WithCheckpoint(cp))
 	if err != nil {
 		return err
@@ -172,11 +190,19 @@ func (l *Ledger) Events(ctx context.Context, checkpoint string, handle func(mode
 				return err
 			}
 		}
-		if err := cp.CheckpointChaincodeEvent(e); err != nil {
+		if err := l.checkpoints.SaveCheckpoint(ctx, checkpoint, e.BlockNumber, e.TransactionID); err != nil {
 			return err
 		}
 	}
 	return ctx.Err()
 }
+
+type checkpointReader struct {
+	blockNumber   uint64
+	transactionID string
+}
+
+func (c *checkpointReader) BlockNumber() uint64   { return c.blockNumber }
+func (c *checkpointReader) TransactionID() string { return c.transactionID }
 
 var _ core.Ledger = (*Ledger)(nil)

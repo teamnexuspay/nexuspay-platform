@@ -144,7 +144,7 @@ func RequestStatus(c *Ctx) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	r := iso.ReadPacs028(root)
-	ev := &Event{Type: "status.requested", TxID: c.TxID}
+	ev := &Event{Type: "status.requested", TxID: c.TxID, Demo: c.Demo}
 	technical := func(reason, desc string) (Result, error) {
 		x, err := iso.BuildAdmi002(iso.Reject{Ref: r.MsgID, Reason: reason, Now: c.Now, Description: desc})
 		if err != nil {
@@ -225,7 +225,7 @@ func RecordResolution(c *Ctx) (Result, error) {
 		return Result{}, fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
 	r := iso.ReadCamt029(root)
-	ev := &Event{Type: "cancellation.resolved", TxID: c.TxID}
+	ev := &Event{Type: "cancellation.resolved", TxID: c.TxID, Demo: c.Demo}
 	technical := func(reason, desc string) (Result, error) {
 		x, err := iso.BuildAdmi002(iso.Reject{Ref: r.ID, Reason: reason, Now: c.Now, Description: desc})
 		if err != nil {

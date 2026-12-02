@@ -82,6 +82,16 @@ func ListTransactions(c *Ctx, fromDate, toDate string) ([]Payment, error) {
 	return out, nil
 }
 
+// ListTransactionsForParty applies the participant visibility rules while the hub queries.
+func ListTransactionsForParty(c *Ctx, fromDate, toDate, party string) ([]Payment, error) {
+	if party != c.Caller && !c.isHub() {
+		return nil, fmt.Errorf("%w: cannot list transactions for %s", ErrForbidden, party)
+	}
+	partyCtx := *c
+	partyCtx.Caller = party
+	return ListTransactions(&partyCtx, fromDate, toDate)
+}
+
 // NexusStatus maps a ledger status to the status participants see: ACCC, RJCT, PDNG or BLCK.
 func NexusStatus(p Payment) string {
 	switch p.Status {
@@ -371,9 +381,29 @@ func GetManifest(c *Ctx, typ, participant, day string) (Manifest, error) {
 	return m, nil
 }
 
+// GetManifestForParty lets the hub read a report only for the authenticated participant.
+func GetManifestForParty(c *Ctx, typ, participant, day string) (Manifest, error) {
+	m, err := GetManifest(c, typ, participant, day)
+	if err != nil {
+		return Manifest{}, err
+	}
+	if m.ParticipantMSP != participant {
+		return Manifest{}, fmt.Errorf("%w: report participant mismatch", ErrForbidden)
+	}
+	return m, nil
+}
+
 // GetReportFile returns a report file from the caller's own private collection.
 func GetReportFile(c *Ctx, name string) ([]byte, error) {
-	b, err := c.S.GetPrivateData(Collection(c.Caller), c.key("report", name))
+	return GetReportFileFor(c, c.Caller, name)
+}
+
+// GetReportFileFor allows the hub identity to retrieve a participant's report from its PDC.
+func GetReportFileFor(c *Ctx, participant, name string) ([]byte, error) {
+	if participant != c.Caller && !c.isHub() {
+		return nil, fmt.Errorf("%w: report file belongs to %s", ErrForbidden, participant)
+	}
+	b, err := c.S.GetPrivateData(Collection(participant), c.key("report", name))
 	if err != nil {
 		return nil, err
 	}

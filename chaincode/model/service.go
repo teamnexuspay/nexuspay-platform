@@ -67,6 +67,14 @@ var serviceCatalogue = map[string]map[string][]string{
 // the same content returns the original receipt; with different content it is a conflict
 // (BE912). FXPs may address only NGO or NGP.
 func SubmitServiceRequest(c *Ctx, r ServiceRequest) (ServiceReceipt, error) {
+	return SubmitServiceRequestFor(c, r, c.Caller)
+}
+
+// SubmitServiceRequestFor records a participant request submitted by the trusted hub API.
+func SubmitServiceRequestFor(c *Ctx, r ServiceRequest, from string) (ServiceReceipt, error) {
+	if from != c.Caller && !c.isHub() {
+		return ServiceReceipt{}, fmt.Errorf("%w: cannot submit on behalf of %s", ErrForbidden, from)
+	}
 	if !ids.ValidUUID(r.IdempotencyKey) {
 		return ServiceReceipt{}, fmt.Errorf("%w: Idempotency-Key must be a lowercase UUID v4", ErrInvalid)
 	}
@@ -81,7 +89,7 @@ func SubmitServiceRequest(c *Ctx, r ServiceRequest) (ServiceReceipt, error) {
 	if !has(allowed, r.Recipient.Type) {
 		return ServiceReceipt{}, fmt.Errorf("%w: %s requests go to %v", ErrForbidden, r.RequestCode, allowed)
 	}
-	if _, isFXP, _ := c.fxp(c.Caller); isFXP && r.Recipient.Type != "NGO" && r.Recipient.Type != "NGP" {
+	if _, isFXP, _ := c.fxp(from); isFXP && r.Recipient.Type != "NGO" && r.Recipient.Type != "NGP" {
 		return ServiceReceipt{}, fmt.Errorf("%w: FXPs may address only NGO or NGP", ErrForbidden)
 	}
 	if r.Recipient.Type == "IPSO" && len(r.Recipient.IPSOID) != 15 {
@@ -111,7 +119,7 @@ func SubmitServiceRequest(c *Ctx, r ServiceRequest) (ServiceReceipt, error) {
 	}
 	body, _ := json.Marshal(r)
 	h := hash(body)
-	key := c.key("svcreq", c.Caller, r.IdempotencyKey)
+	key := c.key("svcreq", from, r.IdempotencyKey)
 	var prev ServiceReceipt
 	if ok, err := c.get(key, &prev); err != nil {
 		return prev, err
@@ -122,6 +130,6 @@ func SubmitServiceRequest(c *Ctx, r ServiceRequest) (ServiceReceipt, error) {
 		return prev, nil
 	}
 	rc := ServiceReceipt{RequestID: ids.UUIDFromSeed(c.TxID, "service-request"), Status: "ACCEPTED", AcceptedAt: c.Now,
-		From: c.Caller, Hash: h, Request: r}
+		From: from, Hash: h, Request: r}
 	return rc, c.put(key, rc)
 }

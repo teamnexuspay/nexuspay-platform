@@ -35,8 +35,10 @@ type Module struct {
 	Log     *slog.Logger
 	// HubMSP is the operator identity that runs the timers; empty disables them (run them in at
 	// least one destination gateway deployment).
-	HubMSP   string
-	Interval time.Duration
+	HubMSP string
+	// ReadAsMSP uses the operator identity to retrieve outbound messages on behalf of participants.
+	ReadAsMSP string
+	Interval  time.Duration
 	// CloseAfter is how long after a Nexus Day ends the daily reports are closed (default 5 min).
 	CloseAfter time.Duration
 	Now        func() time.Time
@@ -86,7 +88,7 @@ func (m *Module) timer(ctx context.Context) {
 	}
 	t := time.NewTicker(iv)
 	defer t.Stop()
-	closed, lastDigest := "", time.Time{}
+	closedLive, closedDemo, lastDigest := "", "", time.Time{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -94,22 +96,26 @@ func (m *Module) timer(ctx context.Context) {
 		case <-t.C:
 		}
 		now := m.now()
-		closed = m.closeDays(ctx, now, closed)
+		closedLive = m.closeDays(ctx, now, closedLive, false)
+		closedDemo = m.closeDays(ctx, now, closedDemo, true)
 		if now.Sub(lastDigest) >= 6*time.Hour {
-			m.digest(ctx, now)
+			m.digest(ctx, now, false)
+			m.digest(ctx, now, true)
 			lastDigest = now
 		}
-		for i := 0; i < 20; i++ { // drain a backlog in batches of 50
-			b, err := m.L.Submit(ctx, m.HubMSP, "ExpireDue", []string{"50"}, nil)
-			if err != nil {
-				if ctx.Err() == nil {
-					m.Log.Warn("ExpireDue failed", "err", err)
+		for _, mode := range []string{"live", "demo"} {
+			for i := 0; i < 20; i++ { // drain a backlog in batches of 50
+				b, err := m.L.Submit(ctx, m.HubMSP, "ExpireDueForMode", []string{"50", mode}, nil)
+				if err != nil {
+					if ctx.Err() == nil {
+						m.Log.Warn("ExpireDue failed", "mode", mode, "err", core.SafeLogValue(err.Error()))
+					}
+					break
 				}
-				break
-			}
-			var res model.Result
-			if json.Unmarshal(b, &res) != nil || res.Status != "50" {
-				break
+				var res model.Result
+				if json.Unmarshal(b, &res) != nil || res.Status != "50" {
+					break
+				}
 			}
 		}
 	}
@@ -124,7 +130,7 @@ func (m *Module) now() time.Time {
 
 // closeDays publishes yesterday's reports once the Nexus Day has ended (plus CloseAfter): one
 // CloseDay per IPS and FXP. Closing again is harmless: an unchanged day keeps its version.
-func (m *Module) closeDays(ctx context.Context, now time.Time, closed string) string {
+func (m *Module) closeDays(ctx context.Context, now time.Time, closed string, demo bool) string {
 	after := m.CloseAfter
 	if after == 0 {
 		after = 5 * time.Minute
@@ -135,7 +141,7 @@ func (m *Module) closeDays(ctx context.Context, now time.Time, closed string) st
 	}
 	b, err := m.L.Evaluate(ctx, m.HubMSP, "ReportParticipants")
 	if err != nil {
-		m.Log.Warn("listing report participants failed", "err", err)
+		m.Log.Warn("listing report participants failed", "err", core.SafeLogValue(err.Error()))
 		return closed
 	}
 	var msps []string
@@ -143,9 +149,9 @@ func (m *Module) closeDays(ctx context.Context, now time.Time, closed string) st
 		return closed
 	}
 	for _, p := range msps {
-		in, _ := json.Marshal(model.CloseDayInput{Day: day, Participant: p})
+		in, _ := json.Marshal(model.CloseDayInput{Day: day, Participant: p, Demo: demo})
 		if _, err := m.L.Submit(ctx, m.HubMSP, "CloseDay", []string{string(in)}, nil); err != nil {
-			m.Log.Warn("closing the Nexus Day failed; retrying next tick", "day", day, "participant", p, "err", err)
+			m.Log.Warn("closing the Nexus Day failed; retrying next tick", "day", day, "participant", core.SafeLogValue(p), "err", core.SafeLogValue(err.Error()))
 			return closed
 		}
 	}
@@ -155,8 +161,12 @@ func (m *Module) closeDays(ctx context.Context, now time.Time, closed string) st
 
 // digest logs the unresolved payments of the last two Nexus Days (the six-hourly digest,
 // information only).
-func (m *Module) digest(ctx context.Context, now time.Time) {
-	b, err := m.L.Evaluate(ctx, m.HubMSP, "ListTransactions", model.NexusDay(now.Add(-24*time.Hour)), model.NexusDay(now))
+func (m *Module) digest(ctx context.Context, now time.Time, demo bool) {
+	mode := "live"
+	if demo {
+		mode = "demo"
+	}
+	b, err := m.L.Evaluate(ctx, m.HubMSP, "ListTransactionsForMode", model.NexusDay(now.Add(-24*time.Hour)), model.NexusDay(now), mode)
 	if err != nil {
 		return
 	}
@@ -170,13 +180,13 @@ func (m *Module) digest(ctx context.Context, now time.Time) {
 			open++
 		}
 	}
-	m.Log.Info("unresolved payments digest", "open", open, "total", len(ps))
+	m.Log.Info("unresolved payments digest", "mode", mode, "open", open, "total", len(ps))
 }
 
 // Handle delivers one event's destination-side messages.
 func (m *Module) Handle(ctx context.Context, ev model.Event) error {
 	for _, u := range ev.Overdue {
-		m.Log.Warn("NORM payment past its window: investigation follows", "uetr", u)
+		m.Log.Warn("NORM payment past its window: investigation follows", "uetr", core.SafeLogValue(u))
 	}
 	for _, t := range ev.Tickets {
 		if _, served := m.Dir.Org(t.For); !served && m.HubMSP == "" {
@@ -187,7 +197,7 @@ func (m *Module) Handle(ctx context.Context, ev model.Event) error {
 				return err
 			}
 		}
-		m.Log.Warn("Service Desk ticket", "uetr", t.UETR, "for", t.For, "reason", t.Reason)
+		m.Log.Warn("Service Desk ticket", "uetr", core.SafeLogValue(t.UETR), "for", core.SafeLogValue(t.For), "reason", core.SafeLogValue(t.Reason))
 	}
 	for _, d := range ev.Deliveries {
 		if d.Role != "destination" {
@@ -197,19 +207,31 @@ func (m *Module) Handle(ctx context.Context, ev model.Event) error {
 		if !ok || !o.Has(core.RoleDestination) {
 			continue
 		}
-		xml, err := m.L.Evaluate(ctx, o.MSP, "GetOutbound", d.Key)
+		signer, fn, args := o.MSP, "GetOutboundForMode", []string{d.Key, eventMode(ev.Demo)}
+		if m.ReadAsMSP != "" {
+			signer, fn = m.ReadAsMSP, "GetOutboundForParty"
+			args = []string{d.Key, o.MSP, eventMode(ev.Demo)}
+		}
+		xml, err := m.L.Evaluate(ctx, signer, fn, args...)
 		if err != nil {
 			return err
 		}
-		if err := m.Deliver.ISO(ctx, o, d.Kind, xml); err != nil {
+		if err := m.Deliver.ISO(ctx, o, d.Kind, xml, ev.Demo); err != nil {
 			var p core.Permanent
 			if !errors.As(err, &p) {
 				return err
 			}
-			m.Log.Error("destination IPS refused a message", "to", o.MSP, "kind", d.Kind, "msgId", d.Key, "uetr", d.UETR, "err", err)
+			m.Log.Error("destination IPS refused a message", "to", o.MSP, "kind", d.Kind, "msgId", core.SafeLogValue(d.Key), "uetr", core.SafeLogValue(d.UETR), "err", core.SafeLogValue(err.Error()))
 			continue
 		}
-		m.Log.Info("delivered", "to", o.MSP, "kind", d.Kind, "msgId", d.Key, "uetr", d.UETR)
+		m.Log.Info("delivered", "to", o.MSP, "kind", d.Kind, "msgId", core.SafeLogValue(d.Key), "uetr", core.SafeLogValue(d.UETR))
 	}
 	return nil
+}
+
+func eventMode(demo bool) string {
+	if demo {
+		return "demo"
+	}
+	return "live"
 }
