@@ -4,16 +4,14 @@ package operationalstore
 
 import (
 	"context"
-	"fmt"
 	"io"
-	"net"
 	"os"
 	"testing"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
-	"github.com/testcontainers/testcontainers-go/wait"
+	"github.com/testcontainers/testcontainers-go/modules/yugabytedb"
 )
 
 func TestMemoryStoreSeparatesModesAndCopiesValues(t *testing.T) {
@@ -84,33 +82,19 @@ func TestYSQLStoreModeIsolation(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 7*time.Minute)
 	defer cancel()
-	container, err := testcontainers.GenericContainer(ctx, testcontainers.GenericContainerRequest{
-		ContainerRequest: testcontainers.ContainerRequest{
-			Image:        "yugabytedb/yugabyte:2025.2.9.1-b3",
-			Cmd:          []string{"bin/yugabyted", "start", "--daemon=false", "--ui=false", "--listen=0.0.0.0"},
-			ExposedPorts: []string{"5433/tcp"},
-			WaitingFor:   wait.ForListeningPort("5433/tcp").WithStartupTimeout(3 * time.Minute),
-		},
-		Started: true,
-	})
+	container, err := yugabytedb.Run(ctx, "yugabytedb/yugabyte:2.20.7.1-b10")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := container.Terminate(context.Background()); err != nil {
+		if err := testcontainers.TerminateContainer(container); err != nil {
 			t.Errorf("terminate YugabyteDB container: %v", err)
 		}
 	})
-	host, err := container.Host(ctx)
+	dbURL, err := container.YSQLConnectionString(ctx, "sslmode=disable")
 	if err != nil {
 		t.Fatal(err)
 	}
-	port, err := container.MappedPort(ctx, "5433/tcp")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := net.JoinHostPort(host, port.Port())
-	dbURL := fmt.Sprintf("postgresql://yugabyte:yugabyte@%s/yugabyte?sslmode=disable", address)
 
 	pingCtx, pingCancel := context.WithTimeout(ctx, 90*time.Second)
 	defer pingCancel()

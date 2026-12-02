@@ -16,6 +16,7 @@ require (
 require (
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/testcontainers/testcontainers-go v0.45.0
+	github.com/testcontainers/testcontainers-go/modules/yugabytedb v0.45.0
 )
 
 require (
