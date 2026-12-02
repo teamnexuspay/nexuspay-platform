@@ -51,8 +51,6 @@ permissions:
 jobs:
   verify:
     runs-on: ubuntu-latest
-    env:
-      YUGABYTE_TEST_ENABLED: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -64,6 +62,8 @@ jobs:
           python-version: '3.12'
       - run: go vet ./...
       - run: go test ./...
+        env:
+          YUGABYTE_TEST_ENABLED: "1"
       - run: mkdir -p build && CGO_ENABLED=0 go build -trimpath -o build/nexuspay-platform ./cmd/platform-ops
       - run: docker build --target operations -t nexuspay-platform:ci .
       - run: python -m pip install lxml && python contracts/tools/validate.py

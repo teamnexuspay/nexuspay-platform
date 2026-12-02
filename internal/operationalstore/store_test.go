@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
 )
@@ -88,9 +89,7 @@ func TestYSQLStoreModeIsolation(t *testing.T) {
 			Image:        "yugabytedb/yugabyte:2025.2.9.1-b3",
 			Cmd:          []string{"bin/yugabyted", "start", "--daemon=false", "--ui=false", "--listen=0.0.0.0"},
 			ExposedPorts: []string{"5433/tcp"},
-			WaitingFor: wait.ForExec([]string{
-				"ysqlsh", "-h", "127.0.0.1", "-p", "5433", "-U", "yugabyte", "-c", "select 1",
-			}).WithStartupTimeout(5 * time.Minute),
+			WaitingFor:   wait.ForListeningPort("5433/tcp").WithStartupTimeout(3 * time.Minute),
 		},
 		Started: true,
 	})
@@ -110,36 +109,35 @@ func TestYSQLStoreModeIsolation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	containerIP, err := container.ContainerIP(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	addresses := []string{net.JoinHostPort(containerIP, "5433"), net.JoinHostPort(host, port.Port())}
-	deadline := time.Now().Add(20 * time.Second)
-	address := ""
-	for time.Now().Before(deadline) && address == "" {
-		for _, candidate := range addresses {
-			conn, err := net.DialTimeout("tcp", candidate, time.Second)
+	address := net.JoinHostPort(host, port.Port())
+	dbURL := fmt.Sprintf("postgresql://yugabyte:yugabyte@%s/yugabyte?sslmode=disable", address)
+
+	pingCtx, pingCancel := context.WithTimeout(ctx, 90*time.Second)
+	defer pingCancel()
+	var pool *pgxpool.Pool
+	for {
+		pool, err = pgxpool.New(pingCtx, dbURL)
+		if err == nil {
+			err = pool.Ping(pingCtx)
 			if err == nil {
-				conn.Close()
-				address = candidate
 				break
 			}
+			pool.Close()
 		}
-		if address == "" {
-			time.Sleep(time.Second)
+		if pingCtx.Err() != nil {
+			logs, logErr := container.Logs(ctx)
+			if logErr == nil {
+				b, _ := io.ReadAll(io.LimitReader(logs, 1<<20))
+				logs.Close()
+				t.Fatalf("YSQL did not become ready: %v\nYugabyteDB logs:\n%s", err, b)
+			}
+			t.Fatalf("YSQL did not become ready: %v (read container logs: %v)", err, logErr)
 		}
+		time.Sleep(time.Second)
 	}
-	if address == "" {
-		logs, logErr := container.Logs(ctx)
-		if logErr == nil {
-			b, _ := io.ReadAll(io.LimitReader(logs, 1<<20))
-			logs.Close()
-			t.Fatalf("YSQL ports %v did not become reachable: %s", addresses, b)
-		}
-		t.Fatalf("YSQL ports %v did not become reachable: %v", addresses, logErr)
-	}
-	t.Setenv("DB_URL", fmt.Sprintf("postgresql://%s/yugabyte", address))
+	pool.Close()
+
+	t.Setenv("DB_URL", dbURL)
 	t.Setenv("DB_USERNAME", "yugabyte")
 	t.Setenv("DB_PASSWORD", "yugabyte")
 	store, err := Open(ctx, "demo")
